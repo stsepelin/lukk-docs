@@ -18,8 +18,8 @@ Grouped by theme; likely order: impersonation → personal access tokens.
 
 ### Shipped
 
-- **JWT session authentication** — short-lived HS256 access tokens + opaque **rotating refresh tokens** with reuse detection, a concurrency grace window, and a cache-backed denylist. Login (constant-time, per-identifier + per-IP throttled), refresh, logout, logout-all, and revoke-other-sessions.
-- **[Account deletion & export](/account-deletion)** — step-up-confirmed `DELETE /auth/account` (GDPR Art. 17) and `GET /auth/account/export` (Art. 15/20). Revokes every session, erases lukk's artifacts including the identifier-keyed lockout counters, and fires `AccountDeleting` / `AccountDeleted` so the app erases its own. `Lukk::deleteUserUsing()` to anonymize instead.
+- **JWT session authentication** — short-lived HS256 access tokens + opaque **rotating refresh tokens** with reuse detection, a concurrency grace window, and a cache-backed denylist. Login with failure padding and per-identifier and per-IP throttles, refresh, logout, logout-all, and revoke-other-sessions.
+- **[Account deletion & export](/account-deletion)** — step-up-confirmed `DELETE /auth/account` (GDPR Art. 17) and `GET /auth/account/export` (authentication metadata for access and portability requests). Revokes tracked sessions on the initiating guard, erases guard-owned artifacts and fires `AccountDeleting` / `AccountDeleted` so the app erases its own. A custom `Lukk::deleteUserUsing()` handler owns any retained identity.
 - **[Abilities / scopes](/abilities)** — coarse, stateless authorization in the `scope` claim (RFC 6749 / RFC 9068), `lukk.ability:` / `lukk.abilities:` route gates, `$user->tokenCan()`, and **pinned** grants a token owns for its lifetime. Deny by default, inert until configured.
 - **[Multiple guards](/multiple-guards)** — per-guard cryptographic token identity, guard-scoped refresh/revocation/throttling, per-guard routes (path or subdomain), boot-time isolation guardrails.
 - **[Registration](/registration)** — `POST /auth/register` mirroring login, fully customizable, with an auto-login toggle.
@@ -31,7 +31,7 @@ Grouped by theme; likely order: impersonation → personal access tokens.
 - **[Passkeys (WebAuthn)](/passkeys)** — register, passwordless login, list, remove.
 - **[Step-up confirmation](/confirmation)** — "sudo" re-auth (password or passkey) gating sensitive routes via `lukk.confirm`.
 - **[Email verification](/email-verification)** & **[password reset](/password-reset)** — opt-in, stateless where possible, enumeration-safe.
-- **RS256 / ES256 + JWKS with key rotation** — asymmetric signing behind the token contracts, a `kid`-addressed key set, `GET /auth/jwks`, and `lukk:keygen`.
+- **RS256, ES256, ES384 or [ML-DSA](/security#ml-dsa) + JWKS with key rotation** — asymmetric signing behind the token contracts, a `kid`-addressed key set, `GET /auth/jwks`, and `lukk:keygen`.
 - **BFF & direct transport** — `cookie_mode` for a browser client's `__Host-` refresh cookie, body mode for the sealed-cookie BFF.
 
 ## lukk-js (TypeScript / Nuxt client)

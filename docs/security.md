@@ -2,12 +2,47 @@
 
 This is the security reference for reviewers and the security-minded: the invariants lukk holds, how the client keeps tokens out of the browser, and a checklist you can audit against. For the code layering behind these guarantees see [Architecture](/architecture); for the token internals, [Tokens & Rotation](/tokens-and-rotation).
 
+See [Privacy and retention](/privacy) for operational checks across PHP, Go and Nuxt.
+
 ## The signing invariants
 
 - **Algorithm pinning.** The verifier pins the algorithm from config and stamps it onto every key; it **never reads the alg from the token header.** So an attacker cannot present an HS256 token signed with the public key as the HMAC secret (the classic RS256→HS256 confusion), and `alg=none` is rejected outright. Alg mismatches are rejected too.
 - **Delegated crypto.** The JWS layer is delegated entirely to the audited `firebase/php-jwt`. lukk never hand-rolls JWS, TOTP, or WebAuthn — the only sanctioned extra libraries are the 2FA and passkey ones, and they're loaded only when the feature is enabled.
 - **Claim validation on every request.** `iss`/`aud`/`exp` (required) plus `nbf`/`iat` (when present) are validated — each time claim a timestamp between the epoch and the end of year 9999 (RFC 7519 §2, lukk 0.7.0), so an absurd `exp` from a co-issuer is a rejected token, not a `500` — and the `typ=at+jwt` header is asserted — so a 2FA/step-up **challenge** token (same key, `iss`, `aud`) can't be replayed as a bearer. A `typ` that isn't a string, and an `aud` that is a JSON object rather than a string or an array of them (RFC 7519 §4.1.3), are refused rather than a `500` or a match on one of the object's values (lukk 0.7.0).
 - **Secret floor.** The HS256 secret is ≥ 256-bit random (`php artisan lukk:secret`); `firebase/php-jwt` v7 hard-enforces the minimum, so a too-short secret fails loudly instead of weakly signing.
+
+## Planning for post-quantum migration {#post-quantum}
+
+[NIST recommends accelerating migration for high-risk systems](https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security). Start with data that must remain confidential for years.
+
+1. **Check the TLS endpoints.** Inventory the browser, CDN, load balancer, origin and internal service connections. Verify the negotiated TLS 1.3 group on each leg. Where both peers support it, prefer hybrid `X25519MLKEM768`. [Go's TLS guidance](https://go.dev/blog/go-256ecc-pqc) covers recent toolchains. Updating a Go binary cannot change the handshake a proxy terminates.
+2. **Keep signing separate from confidentiality.** A signed JWT exposes its payload. Keep secrets out of claims. For a single trusted issuer and verifier, retain HS256 with a dedicated random key of at least 32 bytes. Keep credential encryption keys separate and protect backups.
+3. **Plan signature changes with every verifier.** Both packages implement [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html) ML-DSA signing as an opt-in. RSA-3072 and P-384 remain conventional options. They are vulnerable to a sufficiently capable quantum computer. Inventory public-key consumers, JWKS caches, confirmation headers and cookie budgets before changing algorithms.
+4. **Keep passkeys enabled.** WebAuthn credentials and JWT signing keys have independent lifecycles. Follow [FIDO's guidance](https://fidoalliance.org/why-passkeys-remain-essential-as-cryptography-evolves/) and track authenticator and browser support.
+
+### ML-DSA rollout {#ml-dsa}
+
+Both commands accept `--algorithm=ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`. Start with ML-DSA-44 unless your policy specifies another parameter set. [Go's standard library](https://pkg.go.dev/crypto/mldsa) and PHP's OpenSSL provider perform the signing and verification. Use Go 1.27.5 or later, or PHP 8.5 or later with OpenSSL 3.5 or later and an enabled ML-DSA provider. Check the library PHP actually loads. Keep generated keys out of logs and shell history.
+
+```bash
+# Choose the issuer's command and capture the output securely.
+php artisan lukk:keygen --algorithm=ML-DSA-44 --kid=pq1
+go run ./cmd/lukk lukk:keygen --algorithm=ML-DSA-44 --kid=pq1
+```
+
+Store the PEMs separately outside the web root and configure the chosen deployment.
+
+```dotenv
+LUKK_ALGORITHM=ML-DSA-44
+LUKK_ACTIVE_KID=pq1
+LUKK_PRIVATE_KEY=@/run/secrets/lukk-private.pem
+LUKK_PUBLIC_KEY=@/run/secrets/lukk-public.pem
+```
+
+- Use the generated [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html) seed-only PKCS #8 private key for interoperability. OpenSSL can also export expanded or combined private keys that Go's parser rejects. Protect the seed like any other private key.
+- Public JWKS entries use `kty=AKP`, the exact `alg`, and the base64url `pub` field. Confirm support in each verifier. Rotate within a single parameter set using distinct key IDs. Moving to a different algorithm requires a coordinated cutover. Old access tokens and pending challenges can fail verification after a switch.
+- Signatures alone add 3,227, 4,412 or 6,170 unpadded base64url characters respectively. Test the final request and response headers through every proxy, especially a session holding both an access token and a confirmation. Upgrade the Nuxt client before enabling ML-DSA in BFF mode.
+- Changing JWT signing leaves the transport, WebAuthn credential algorithms and encryption keys unchanged. Test a rollback before issuing tokens to users.
 
 ## Rotation, reuse & revocation
 
@@ -20,7 +55,7 @@ This is the security reference for reviewers and the security-minded: the invari
 
 ## Login & responses
 
-- **Constant-time login.** Every failing path costs the same work and the same time, so a wrong identifier is indistinguishable from a wrong password (no user enumeration). An unknown identifier and an account with no password (passkey-only, SSO, invited) each cost one key derivation, exactly like a wrong password; a failure against a stored hash weaker than the configured cost (or an unreadable one) derives once more at the configured cost, and a successful sign-in rehashes the weak hash (honouring `hashing.rehash_on_login`) with a conditional write that replaces only the hash it checked, so it can't revert a password change committed meanwhile (only under Laravel's stock `EloquentUserProvider` using the application's own hasher — a subclass, or a provider built with a hasher of its own, may check passwords its own way, a pepper for instance, which `Hash::make` would silently drop; any other provider's hash is left alone). On top of that the whole credential check runs in a `Timebox`: a failure takes at least [`login_timebox_micros`](/configuration#sign-in-timebox) (500 ms by default), and only a success returns early, since its status code already says it succeeded (lukk 0.7.0). The box holds everything that differs between a real account and an unknown one — the account lookup, the [lockout](/account-lockout) reads and writes (a real account has two counters, an unknown identifier one) and the key derivation. Login is throttled.
+- **Login timing.** The default provider pads failures to reduce account enumeration. Work exceeding the time budget, custom providers and network latency can still produce observable differences. An unknown identifier and an account with no password (passkey-only, SSO, invited) each cost one key derivation, exactly like a wrong password; a failure against a stored hash weaker than the configured cost (or an unreadable one) derives once more at the configured cost, and a successful sign-in rehashes the weak hash (honouring `hashing.rehash_on_login`) with a conditional write that replaces only the hash it checked, so it can't revert a password change committed meanwhile (only under Laravel's stock `EloquentUserProvider` using the application's own hasher — a subclass, or a provider built with a hasher of its own, may check passwords its own way, a pepper for instance, which `Hash::make` would silently drop; any other provider's hash is left alone). On top of that the whole credential check runs in a `Timebox`: a failure takes at least [`login_timebox_micros`](/configuration#sign-in-timebox) (500 ms by default), and only a success returns early, since its status code already says it succeeded (lukk 0.7.0). The box holds everything that differs between a real account and an unknown one — the account lookup, the [lockout](/account-lockout) reads and writes (a real account has two counters, an unknown identifier one) and the key derivation. Login is throttled.
 - **Forgot-password is padded too.** A registered address writes a token row and sends (or queues) the notification; an unknown one does neither. The whole request is boxed to [`password_reset.timebox_micros`](/password-reset#security-notes) (one second by default). Queue the notification so the real path stays inside the box.
 - **A password change or reset shuts out a sign-in that was already in flight.** A change or reset writes the new hash, then revokes the account's sessions; a sign-in starts its session, then re-reads the password, and takes the session back if it changed since the check. Each side commits before it reads, so one sees the other — a sign-in that checked the *old* password does not keep a session past a reset meant to recover the account (lukk 0.7.0). A [two-factor challenge](/two-factor-authentication) carries a fingerprint of the password it stands in for and is refused once that password changes — before the code is checked, so the refusal burns no recovery code and starts no session. It holds while:
   - **the re-read is authoritative** — lukk reads an Eloquent provider's user from the primary connection; a custom `UserProvider` must not answer `retrieveById` from a read replica or a cache;
@@ -45,9 +80,23 @@ Password::defaults(fn () => Password::min(15)->uncompromised());
 ```
 
 - **Length.** NIST SP 800-63B-4 §3.1.1.2 asks for at least **15 characters** when the password is the only factor, and allows 8 when it is used with a second one. With [two-factor](/two-factor-authentication) optional, most accounts are single-factor — set 15.
-- **Blocklist.** The same section requires checking new passwords against known-compromised values. `uncompromised()` does that against Have I Been Pwned's k-anonymity API (only a hash prefix leaves your server).
-- **Unicode normalization.** The same text reaches a server as different bytes from different keyboards — `é` as one code point, or as `e` plus a combining accent — so §3.1.1.2 says a verifier SHOULD normalize before hashing. lukk hashes every new password (register, reset, change) in **NFKC**, and checks a presented one as typed and then normalized. As typed comes first because every hash made before this was made from the bytes its owner typed; those keep working, and move to the normal form the next time the password is set. Login pays one key derivation per spelling on every path, so an unknown identifier still costs what a real account does. A `Lukk::registerUsing()` hook receives the password as submitted — normalize it there (`Lukk\Support\HashablePassword::normalize()`) if you hash it yourself. The password policy (`Password::defaults()`) is applied to that normalized spelling too, since normalization can shorten a password: eight characters typed as four letters with combining accents are four once composed.
+- **Blocklist.** Check new passwords against common, expected and compromised values. Include context-specific terms in your policy. `uncompromised()` does that against Have I Been Pwned's k-anonymity API (only a hash prefix leaves your server).
+- **Unicode normalization.** The same text reaches a server as different bytes from different keyboards — `é` as one code point, or as `e` plus a combining accent — and [NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b.html#passwordver) recommends NFC. For compatibility PHP and Go use a different form. lukk hashes every new password (register, reset, change) in **NFKC**, and checks a presented one as typed and then normalized. As typed comes first because every hash made before this was made from the bytes its owner typed; those keep working, and move to the normal form the next time the password is set. Login pays one key derivation per spelling on every path, so an unknown identifier still costs what a real account does. A `Lukk::registerUsing()` hook receives the password as submitted — normalize it there (`Lukk\Support\HashablePassword::normalize()`) if you hash it yourself. The password policy (`Password::defaults()`) is applied to that normalized spelling too, since normalization can shorten a password: eight characters typed as four letters with combining accents are four once composed.
 - **No truncation.** bcrypt reads only the first 72 bytes, so a longer password would be stored truncated and any string sharing that prefix would sign in — §3.1.1.2 requires verifying the whole password. From lukk 0.7.0, under bcrypt a new password over **72 bytes** is refused with a `422` (bytes, not characters: 36 two-byte characters fill it). Prefer **argon2id** (`HASH_DRIVER=argon2id`), which has no such limit, if long passphrases matter to you. A [`Lukk::registerValidation()`](/registration#customizing-the-user-s-fields) hook — or a rebound `RegisterRequest` subclass overriding `rules()` — replaces the default registration rules, so lukk adds this check — with "must be a string" and a refusal of NUL bytes — after yours; when a [`Lukk::registerUsing()`](/registration#customizing-the-user-s-fields) hook does the create from such a rule set, only the string and NUL checks, since the hook may not hash with bcrypt at all. Registration requires a string password under every rule set, rather than trusting `Password::defaults()` to: a rule object of your own registered there let a JSON number through to be cast and stored. **Sign-in, password step-up and change-password's `current_password`** refuse a password over 72 bytes against a bcrypt-stored hash too (`$2a$`, `$2b$`, `$2x$` or `$2y$`), which they could verify only in part. Every lukk release before 0.7.0 stored such a password — truncated — as does an import or a hasher with `hashing.bcrypt.limit` off, so its owner is typing the *right* password: they get a distinct `422`, "This password is longer than 72 bytes, which can no longer be checked in full. Reset your password to continue.", rather than "do not match", and must [reset](/password-reset). That answer reveals nothing new: only a caller whose first 72 bytes already match reaches it, and earlier releases signed that caller straight in. At sign-in it still counts as a failed attempt. You can't find these users in the database (the hash doesn't record the length), so consider telling them before you upgrade. A [`Lukk::authenticateUsing()`](/customization#custom-login-logic) callback decides for itself.
+
+### PHP and Go credential storage
+
+For new deployments, prefer [Argon2id](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). On PHP, set `HASH_DRIVER=argon2id` through [Laravel's hashing configuration](https://laravel.com/docs/13.x/hashing) and keep `HASH_VERIFY=true`. The package leaves the host’s configured hasher in control.
+
+Standalone Go uses Argon2id for new passwords unless a bcrypt cost or driver was selected. Laravel Go applications inherit the host's bcrypt policy by default. To choose Argon2id explicitly set `LUKK_PASSWORD_DRIVER=argon2id` for the standalone server or `Config.PasswordDriver` in a host. Go defaults to 65,536 KiB, four passes and one lane. Benchmark peak memory and latency. It limits active Argon2id derivations to two per process.
+
+Before upgrading, inventory every consumer of the password column and recovery codes. Go accepts PHP's Argon2id version 19 format with a 16-byte salt, a 32-byte tag, up to 131,072 KiB, eight passes and four lanes. Supported bcrypt costs are 4–16. Use at least 10 for production bcrypt. Deploy compatible readers first.
+
+With Argon2id selected, enable `LUKK_MIGRATE_BCRYPT=true` to upgrade a fully verified bcrypt password on successful login. Keep login rehashing enabled. In PHP this bridge is for the stock Eloquent provider and stock hash manager. Go can still read bcrypt when automatic migration is off. Require a verified reset if an old password matches only a truncated bcrypt prefix. Retire migration after remaining legacy passwords and recovery codes are upgraded or replaced. A bcrypt-only application cannot read the new hashes.
+
+PHP uses Laravel encryption for TOTP secrets and passkey records. Go uses AES-256-GCM and binds records to the account. Treat these formats as backend-specific. Test the supported import path or require secure re-enrollment before cutover. Never drop a second factor to make an account accessible.
+
+PHP password-hashes recovery codes. Go hashes its own random codes with SHA-256 and the account handle. Twenty independent alphanumeric characters give about 119 bits of entropy. Shortening these codes would require a fresh storage review under [NIST's look-up secret requirements](https://pages.nist.gov/800-63-4/sp800-63b.html#lookups).
 
 ## Transport hardening (client)
 
@@ -72,7 +121,7 @@ Where the tokens physically live is a [transport-mode](/transport-modes) choice,
 - **Bounded input, expiring seals.** The auth proxy refuses a body over [`bodyLimit`](/configuration#bodylimit) (`413`, or `411` for a chunked body), and every seal carries [`session.maxAge`](/configuration#session-maxage), so a copied session cookie stops unsealing. That lifetime must be a positive whole number of seconds: iron reads a ttl of `0` as "never expires", so a build with anything else fails, and a runtime override that isn't one makes every session write throw rather than seal something weaker.
 
 > [!WARNING]
-> **Keep the sealed session under ~4 KB.** The `__Host-lukk-session` cookie holds the access JWT plus the refresh and confirmation tokens and a session id, iron-sealed (~1.34× inflation on top of a fixed envelope). Per [RFC 6265bis §5.6](https://httpwg.org/specs/rfc6265bis.html#section-5.6) a browser **silently drops** any cookie whose `name`+`value` exceeds **4096 octets** — so a bloated access token can make login appear to succeed while the cookie never persists and every following request is anonymous. This only bites with large custom claims via [`Lukk::tokenClaimsUsing`](/customization); keep claims lean and put bulky authorization data behind an API lookup keyed by `sub`. lukk-nuxt emits a `console.warn` as the sealed session nears the limit.
+> **Budget for the complete sealed session.** The Nuxt BFF splits an oversized iron seal across up to six cookies. The whole seal must authenticate before a token can be read. Every part has the same lifetime, path, HttpOnly, SameSite and Secure settings. Keep [custom claims](/customization) small and check aggregate header limits at the browser, CDN, proxy and server. See [sealed session size](/transport-modes#sealed-session-size).
 
 ### Direct mode — hardened cookie, in-memory access
 
@@ -106,7 +155,7 @@ In BFF mode the server can hydrate the authenticated `user` during server render
 | Concurrency without false logout (grace window) — a [deliberate deviation](/tokens-and-rotation#a-deliberate-deviation-from-the-spec) | fosite / Okta reuse interval |
 | Refresh opaque + `sha256` at rest; never logged | RFC 9700 / OWASP |
 | Instant revocation (denylist by `fid`/`jti`) | OWASP Session Management |
-| Login throttled + constant-time (no user enumeration) | OWASP ASVS |
+| Throttling and failure padding reduce login enumeration | OWASP ASVS |
 | `amr` uses only registered values | RFC 8176 |
 | Passkey UV relied on only for a credential already `uvInitialized` | WebAuthn L3 §4 |
 | Step-up for binding authenticators at the account's highest available AAL; user notified out of band on binding | NIST SP 800-63B-4 §4.1.2.1 |
@@ -164,7 +213,7 @@ These behaviours are accepted trade-offs rather than gaps. All are bounded, and 
 - [x] A presented token that is already revoked does no work; `DELETE /auth/sessions/others` with a bearer that names no session (no `fid` to keep, or an empty one) answers `409` rather than a `204` that revoked nothing, naming the revoke-all route where the guard mounts it. (With no bearer at all — `Lukk::actingAs()` in tests — it stays a `204` no-op.)
 - [x] `leeway` clamped to 0–300 s for every token lukk decodes (RFC 7519 §4.1.4), and the same clamped value used for every denylist TTL and the unclaimed-session window, so a negative `leeway` can't shorten a revocation.
 - [x] `amr` and `auth_time` survive refresh and are reserved — a claims hook can neither forge nor erase them.
-- [x] Login throttled; password check constant-time and padded to a wall-clock budget on failure; unknown user indistinguishable from wrong password; forgot-password padded the same way.
+- [x] Login throttling and failure padding enabled. Measure login and reset timing with real production hash costs and storage latency.
 - [x] A success clears only the per-address login bucket, so a look-alike account cannot reset another's IP-independent count, and both buckets key on the fold so `429` never answers whether an account exists.
 - [x] A sign-in checked against a password that is changed or reset before its session exists keeps no session — on the password path and on the two-factor path, where the refusal comes before the code is checked and spends nothing.
 - [x] Step-up confirmation throttled per user **and** per IP, so a stolen access token can't brute-force the password behind the sudo gate.

@@ -82,6 +82,7 @@ export default withMermaid({
           { text: 'Deployment', link: '/deployment' },
           { text: 'Local Development', link: '/local-development' },
           { text: 'Security Model', link: '/security' },
+          { text: 'Privacy and Retention', link: '/privacy' },
         ],
       },
       {
