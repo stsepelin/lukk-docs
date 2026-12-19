@@ -25,7 +25,7 @@ features:
     link: /go/transport-modes
     linkText: Transport modes
   - title: Protect sensitive actions
-    details: Require a recent confirmation before changing a password, exporting personal data or closing an account.
+    details: Ask users to confirm their identity before exporting their data or deleting their account.
     link: /go/confirmation
     linkText: Step-up confirmation
 ---
