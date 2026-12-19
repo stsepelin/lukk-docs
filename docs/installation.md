@@ -1,10 +1,10 @@
 # Installation
 
-Choose one backend for the account store, then connect Nuxt or another TypeScript client. Check the [release and upgrade guide](/upgrading) for compatible versions.
+Install the **Laravel PHP** package, then connect Nuxt or another TypeScript client. Check the [upgrade guide](/upgrading) for compatible versions.
 
-## Server (Laravel Go)
+<a id="server-laravel-go"></a>
 
-Follow the [Go setup guide](https://github.com/stsepelin/lukk-go#run-locally) to run the standalone development server from a checkout. For an embedded application, see [the Go module](https://github.com/stsepelin/lukk-go#install-v010). Configure your own signing and credential encryption keys, run the Go migrations and review [TLS termination](/deployment#hybrid-tls). The Composer steps below apply only to the PHP backend.
+For the standalone Go server or a Laravel Go application, use the [Go installation guide](/go/installation).
 
 ## Server (Laravel)
 
@@ -139,6 +139,8 @@ NUXT_LUKK_SESSION_PASSWORD=a-long-random-string-of-at-least-32-chars
 
 Generate one with `openssl rand -base64 32`. It's the BFF equivalent of `APP_KEY`: it's the confidentiality boundary for the sealed tokens, it must be **identical across every server instance**, and rotating it logs everyone out. `direct` mode has no server-side session, so it needs no secret.
 
+<!-- #region module -->
+
 ### What the module registers
 
 - every composable, auto-imported: `useLukkAuth`, `useLukkFetch`, `useLukkForm`, `useLukkTwoFactor`, `useLukkConfirmation`, `useLukkPasskeys`, `useLukkEmailVerification`, `useLukkPasswordReset`, `useLukkChangePassword`, `useLukkAccount`, `useLukkAbilities`;
@@ -146,4 +148,6 @@ Generate one with `openssl rand -base64 32`. It's the BFF equivalent of `APP_KEY
 - a client plugin that restores an existing session on load;
 - in `bff` mode, the Nitro proxy at `/api/_lukk/**`.
 
-Next: **[Authentication](/authentication)** — logging in from the client against your lukk server.
+Next: **[Authentication](./authentication)** — logging in from the client against your lukk server.
+
+<!-- #endregion module -->

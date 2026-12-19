@@ -109,6 +109,8 @@ The email link points at the **API** and redirects to your **SPA** (`frontend_ur
 - The gate is **fail-fresh**: `lukk.verified` reads `hasVerifiedEmail()` off the resolved user, not a JWT claim, so it can't be stale.
 - No secret is ever placed in a token or logged.
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 `useLukkEmailVerification()` owns the two things the **client** does — resend the link, and reflect the user's verified state — while the verification click itself happens in the browser, straight from the email.
@@ -176,6 +178,8 @@ To require a verified email before a page renders, use the **`lukk-verified`** r
 definePageMeta({ middleware: ['lukk-auth', 'lukk-verified'] })
 ```
 
-Or branch on `verified` yourself, and lean on the server as the real enforcement: lukk's [`lukk.verified`](#gating-routes) middleware returns a **409** for unverified users, so an app-API call through [`useLukkFetch`](/use-lukk-fetch) to a gated route surfaces that status for you to handle.
+Or branch on `verified` yourself, and lean on the server as the real enforcement: the server's [verification middleware](#gating-routes) returns a **409** for unverified users, so an app-API call through [`useLukkFetch`](./use-lukk-fetch) to a gated route surfaces that status for you to handle.
 
-Next: **[Confirmation](/confirmation)**
+Next: **[Confirmation](./confirmation)**
+
+<!-- #endregion client -->

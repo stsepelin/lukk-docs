@@ -166,9 +166,11 @@ $pair = app(StartSession::class)($user->getKey(), [], ['ci.deploy', Abilities::S
 
 A refusal dispatches `Lukk\Events\TokenAbilityDenied`, carrying the subject, guard, family and the **route's** requirement — never the caller's granted list. A token probing for what it can still reach looks exactly like a run of these, and it is the only lukk-side signal that one is. Deliberately an event rather than a log line: ability names travel widely enough already.
 
+<!-- #region client -->
+
 ## On the client
 
-lukk's `UserResource` publishes the token's abilities, which is the only channel a BFF-mode client has — the browser never sees the access token that carries the claim.
+The default user endpoint publishes the token's abilities, which is the only channel a BFF-mode client has — the browser never sees the access token that carries the claim.
 
 ```ts
 const {
@@ -198,6 +200,8 @@ resource actually publishes `abilities`.
 Gate lukk's own actions on `canManageSessions` / `canManageAccount` / `canDeleteAccount`, not on `can('lukk.sessions')`: lukk's gates apply to pinned tokens only, and a human login's derived grant never contains those names, so `can()` would hide "sign out other devices" from every ordinary user. The three are `true` for any signed-in non-pinned session, and for a pinned one only when it holds the ability (`lukk.account` does not satisfy `canDeleteAccount`).
 
 The client matcher mirrors the server's rules exactly, and lukk's conformance suite runs both against the same gates on a live instance and requires them to agree, so the two cannot drift.
+
+<!-- #endregion client -->
 
 ## Multiple guards
 

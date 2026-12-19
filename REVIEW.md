@@ -1,6 +1,6 @@
 # REVIEW.md — review rules for `lukk-docs`
 
-**Every review of this repository applies these rules.** That includes pull-request bots (Greptile, Copilot), Claude Code and its subagents, and human reviewers. The site documents two codebases, [lukk](https://github.com/stsepelin/lukk) (PHP) and [lukk-js](https://github.com/stsepelin/lukk-js) (TypeScript). A wrong sentence here is a defect as real as a wrong line there, because operators configure security from these pages.
+**Every review of this repository applies these rules.** That includes pull-request bots (Greptile, Copilot), Claude Code and its subagents, and human reviewers. The site documents [lukk](https://github.com/stsepelin/lukk) (PHP), [lukk-go](https://github.com/stsepelin/lukk-go) (Go) and [lukk-js](https://github.com/stsepelin/lukk-js) (TypeScript). A wrong sentence here is a defect as real as a wrong line there, because operators configure security from these pages.
 
 Sister files: `lukk/REVIEW.md` and `lukk-js/REVIEW.md` hold the full specification tables. This file references them and doesn't duplicate them. The method, severity and recurring-defect sections are shared across all three files: change one, change all three.
 
@@ -31,21 +31,21 @@ Sister files: `lukk/REVIEW.md` and `lukk-js/REVIEW.md` hold the full specificati
 npm run docs:build     # must be clean; uses npm (package-lock.json)
 ```
 
-The build does **not** catch these, so check them by hand:
+Check the following in both editions.
 - **Mermaid:** a `;` inside a sequence `Note` or message breaks rendering in mermaid 11 (it is a statement separator), and only fails in the browser.
-- **Anchors:** every `](/page#anchor)` must exist in the built HTML (`docs/.vitepress/dist`). VitePress slugs drop `(`, `)`, `.` and `/` and lowercase the rest. An anchor that contains a version (`#upgrading-to-070-from-06x`) changes when "(unreleased)" is dropped at release.
-- **Code samples:** PHP and TS samples must compile against the current API: the right names, argument order and config keys. Samples never put a token in `localStorage`/`sessionStorage`, never turn off a CSRF or origin check, and never use a weak `LUKK_SECRET`.
+- **Anchors:** the build checks rendered links and duplicate IDs. Check that shared sections land on the intended topic in each edition.
+- **Code samples:** PHP, Go and TS samples must compile against the current API: the right names, argument order and config keys. Samples never put a token in `localStorage`/`sessionStorage`, never turn off a CSRF or origin check, and never use a weak `LUKK_SECRET`.
 
 ## 4. What each kind of page must carry
 
 | Page kind | Must carry |
 |---|---|
 | A feature page (`two-factor-authentication`, `passkeys`, `account-lockout` …) | The routes, statuses and bodies for every outcome (including `403`/`409`/`422`/`423`/`429`), the config keys with defaults, the events, the standard clauses behind the behaviour, and its limits. |
-| `configuration.md` | Every `config/lukk.php` key and every lukk-nuxt module option, with the real default, the type, what reads it (global or per guard), and what a missing key falls back to. |
+| `configuration.md` | Every PHP `config/lukk.php` key or Go command setting for that edition and every lukk-nuxt module option, with the real default, the type, what reads it (global or per guard), and what a missing key falls back to. |
 | `security.md` | The standards mapping table, **Known limitations**, and the security checklist. Each limitation states its bound and why the alternative is worse. |
-| `upgrading.md` | An entry for every behaviour change a consumer can see, with impact and the action needed, in both packages. It must agree with `lukk/UPGRADE.md`, `lukk/CHANGELOG.md`, `lukk-js/UPGRADE.md` and the lukk-js changesets. |
+| `upgrading.md` | An entry for every behaviour change a consumer can see, with impact and the action needed, in the backend and client. It must agree with `lukk-go/UPGRADE.md`, `lukk-go/CHANGELOG.md`, `lukk/UPGRADE.md`, `lukk/CHANGELOG.md`, `lukk-js/UPGRADE.md` and the lukk-js changesets. |
 | `events.md` | Every event, when it fires and how often, its payload (with the personal data flagged), and whether it is safe to queue. |
-| `architecture.md` | The layer and directory map, matching `src/`. |
+| `architecture.md` | The layer and directory map, matching the PHP `src/` tree or the Go module. |
 
 ## 5. Deliberate deviations: document them, never "fix" them
 

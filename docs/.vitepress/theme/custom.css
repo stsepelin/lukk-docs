@@ -19,3 +19,32 @@
   /* keep the diagram centred once it's narrower than the column */
   margin-inline: auto;
 }
+
+:root {
+  --vp-c-brand-1: #126a55;
+  --vp-c-brand-2: #18745d;
+  --vp-c-brand-3: #18745d;
+  --vp-c-brand-soft: rgba(37, 160, 126, .12);
+}
+.dark {
+  --vp-c-brand-1: #74dfba;
+  --vp-c-brand-2: #57c8a4;
+  --vp-c-brand-3: #18745d;
+}
+
+@media (min-width: 960px) {
+  /* Use the space beside the wordmark, inside the sidebar width. */
+  .VPNavBar.has-sidebar .container > .title { width: auto; }
+  .VPNavBar.has-sidebar .backend-switch {
+    position: absolute;
+    inset-inline-end: calc(100% + 32px);
+  }
+}
+@media (min-width: 768px) and (max-width: 1120px) {
+  .VPNavBar .VPNavBarSearch { padding-left: 12px; }
+  .VPNavBar .DocSearch-Button-Keys { display: none; }
+}
+@media (min-width: 768px) and (max-width: 840px) {
+  .VPNavBar .VPNavBarMenuLink { padding-inline: 8px; }
+  .VPNavBar .DocSearch-Button-Placeholder { display: none; }
+}

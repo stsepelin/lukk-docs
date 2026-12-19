@@ -149,6 +149,8 @@ A request that reaches a gated route without a valid, fresh token receives `423 
 | `mfa_max_age` | `86400` (1 day) | **lukk 0.7.0.** How long after a multi-factor sign-in a [password step-up](#with-a-password) is still accepted on an account with a second factor. Read per guard. |
 | `header` | `X-Lukk-Confirmation` | The header the middleware reads the token from — the setting of the guard that authenticated the request (lukk 0.7.0; it used to be read from the global block). |
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 `useLukkConfirmation` is the client for lukk's server-side step-up: the user re-proves their identity, and for a short window afterwards the sensitive routes open up.
@@ -171,14 +173,14 @@ const {
 
 ### How it works
 
-When you confirm, the token is **automatically attached** in the `X-Lukk-Confirmation` header on every subsequent request — so once `confirmed` is `true`, the gated actions simply work, until the window expires server-side (lukk's [`confirm.ttl`](#configuration)). You never thread the token through your own calls.
+When you confirm, the token is **automatically attached** in the `X-Lukk-Confirmation` header on every subsequent request — so once `confirmed` is `true`, the gated actions simply work, until the window expires server-side ([confirmation lifetime](#configuration)). You never thread the token through your own calls.
 
-Where the token lives depends on the [mode](/transport-modes):
+Where the token lives depends on the [mode](./transport-modes):
 
-- **`direct`** — the token is held on the Nuxt app (never in `useState`, which is serialised into the payload; lukk-nuxt 0.12.0) and the client attaches the header — to lukk's routes, and through [`useLukkFetch`](/use-lukk-fetch) to your own API's origin too (lukk-nuxt 0.12.0; before, a `lukk.confirm`-gated route of your API answered `423` forever in direct mode). Never to another origin.
+- **`direct`** — the token is held on the Nuxt app (never in `useState`, which is serialised into the payload; lukk-nuxt 0.12.0) and the client attaches the header — to lukk's routes, and through [`useLukkFetch`](./use-lukk-fetch) to your own API's origin too (lukk-nuxt 0.12.0; before, a confirmation-protected route of your API answered `423` forever in direct mode). Never to another origin.
 - **`bff`** — the proxy strips the token from the response and **holds it server-side**, injecting the header itself. The browser only sees `confirmed` flip to `true`; it never holds the confirmation credential.
 
-In `bff` mode this covers **both** proxies: the lukk auth routes *and* your own API through the [app-API proxy](/configuration#api-bff-app-api-proxy). So a route on your Laravel API gated with lukk's `lukk.confirm` middleware works through `useLukkFetch()` once `confirmed` is `true` — the token is injected from the sealed session, and a confirmation header sent by the browser is discarded rather than forwarded.
+In `bff` mode this covers **both** proxies: the lukk auth routes *and* your own API through the [app-API proxy](./configuration#api-bff-app-api-proxy). So a route on your API protected by confirmation middleware works through `useLukkFetch()` once `confirmed` is `true` — the token is injected from the sealed session, and a confirmation header sent by the browser is discarded rather than forwarded.
 
 ```mermaid
 sequenceDiagram
@@ -202,13 +204,13 @@ await confirmPassword(currentPassword)
 // confirmed.value === true
 ```
 
-A wrong password throws a typed [`LukkError`](/lukk-core#errors) (`422`). So does a password step-up [refused for the account's level](#with-a-password) — a single-factor session on an account with a second factor — also a `422` on `password`; offer [passkey confirmation](#confirming-with-a-passkey) there, or a fresh sign-in with the second factor. A `422` telling the user to reset means their password is over 72 bytes under bcrypt — send them to [password reset](/password-reset). Call `clear()` to drop the confirmation early. It also clears on [logout](/authentication#logging-out-1), and whenever the session changes hands (lukk-nuxt 0.12.0): a sign-in, here or in another tab, or a renewal that comes back as another account drops `confirmed`, the held token and any `withConfirmation()` still waiting. A step-up belongs to the session that earned it — before, the `lukk-confirmed` middleware let a newly signed-in account through on the previous one's step-up, and in direct mode its token rode the new account's requests.
+A wrong password throws a typed [`LukkError`](./lukk-core#errors) (`422`). So does a password step-up [refused for the account's level](#with-a-password) — a single-factor session on an account with a second factor — also a `422` on `password`; offer [passkey confirmation](#confirming-with-a-passkey) there, or a fresh sign-in with the second factor. A `422` telling the user to reset means their password is over 72 bytes under bcrypt — send them to [password reset](./password-reset). Call `clear()` to drop the confirmation early. It also clears on [logout](./authentication#logging-out-1), and whenever the session changes hands (lukk-nuxt 0.12.0): a sign-in, here or in another tab, or a renewal that comes back as another account drops `confirmed`, the held token and any `withConfirmation()` still waiting. A step-up belongs to the session that earned it — before, the `lukk-confirmed` middleware let a newly signed-in account through on the previous one's step-up, and in direct mode its token rode the new account's requests.
 
-In BFF mode, a confirmation can also reject with **`409`** when the session that asked for it was replaced by a sign-in (or ended by a logout, perhaps in another tab) while the request was out. The confirmation belonged to that session, so the proxy doesn't store it; re-confirm once the page shows the current session. If the session rotated while the step-up was out (another tab, a sibling request), the confirmation is recorded onto the session's newest pair (lukk-nuxt 0.12.0; it used to re-seal the tokens it arrived with). As a backstop, a `409` ("Your session was renewed meanwhile. Please confirm again.") answers a confirmation whose pair the session has moved past with no [rotation journal](/transport-modes#a-slow-rotation) link leading on. The auth proxy's calls give up after 15 s, inside every link's window, so only a journal that overflowed meanwhile gets here. Nothing is sealed from it, and the browser keeps its newer session cookie. No client retries it: the user confirms again, and the step-up is recorded on the newer session (a passkey asks for a fresh assertion).
+In BFF mode, a confirmation can also reject with **`409`** when the session that asked for it was replaced by a sign-in (or ended by a logout, perhaps in another tab) while the request was out. The confirmation belonged to that session, so the proxy doesn't store it; re-confirm once the page shows the current session. If the session rotated while the step-up was out (another tab, a sibling request), the confirmation is recorded onto the session's newest pair (lukk-nuxt 0.12.0; it used to re-seal the tokens it arrived with). As a backstop, a `409` ("Your session was renewed meanwhile. Please confirm again.") answers a confirmation whose pair the session has moved past with no [rotation journal](./transport-modes#a-slow-rotation) link leading on. The auth proxy's calls give up after 15 s, inside every link's window, so only a journal that overflowed meanwhile gets here. Nothing is sealed from it, and the browser keeps its newer session cookie. No client retries it: the user confirms again, and the step-up is recorded on the newer session (a passkey asks for a fresh assertion).
 
 ### Confirming with a passkey
 
-A passkey can satisfy step-up too — see [Passkeys → Step-up with a passkey](/passkeys#step-up-with-a-passkey):
+A passkey can satisfy step-up too — see [Passkeys → Step-up with a passkey](./passkeys#step-up-with-a-passkey):
 
 ```ts
 const { confirm } = useLukkPasskeys()
@@ -219,9 +221,9 @@ await confirm() // stores the confirmation token, same as confirmPassword
 
 These actions require a held confirmation; without one, lukk responds `423 Locked`:
 
-- [Managing 2FA](/two-factor-authentication#managing-2fa) — enable, confirm, disable, regenerate recovery codes
-- [Registering or removing a passkey](/passkeys#managing-passkeys)
-- [Erasing or exporting the account](/account-deletion) — `useLukkAccount()` wraps both in the confirmation flow for you
+- [Managing 2FA](./two-factor-authentication#managing-2fa) — enable, confirm, disable, regenerate recovery codes
+- [Registering or removing a passkey](./passkeys#managing-passkeys)
+- [Erasing or exporting the account](./account-deletion) — `useLukkAccount()` wraps both in the confirmation flow for you
 
 Two shapes, both supported.
 
@@ -255,18 +257,20 @@ const password = ref('')
 </template>
 ```
 
-`withConfirmation` drops a stale confirmation on the `423`, so it always re-prompts when the server genuinely requires one (rather than trusting an expired client flag). `cancel()` rejects the pending action. A `403` from the confirm call means the token can never earn a step-up — a [pinned](/abilities) machine token without `lukk.account` — so it ends the wait instead of leaving the modal open: the pending action rejects with that `403`, not "confirmation cancelled". That holds across instances (lukk-nuxt 0.12.0): the modal calling `confirmPassword()` and the page waiting in `withConfirmation()` are usually two `useLukkConfirmation()` calls, and the error is now held per app rather than per instance, so the page sees it. A pending action is also cancelled when its session ends — on `logout()` and on every sign-in (lukk-nuxt) — so a confirmation earned later, perhaps by another account on the same tab, can never run the old action unasked. And when a confirmation lands while the action's request is still out — earned by another action's modal — the `423` that request comes back with answers the request, not that confirmation: `withConfirmation` retries once with it instead of clearing it and asking again (lukk-nuxt 0.12.0).
+`withConfirmation` drops a stale confirmation on the `423`, so it always re-prompts when the server genuinely requires one (rather than trusting an expired client flag). `cancel()` rejects the pending action. A `403` from the confirm call means the token can never earn a step-up — a [pinned](./abilities) machine token without `lukk.account` — so it ends the wait instead of leaving the modal open: the pending action rejects with that `403`, not "confirmation cancelled". That holds across instances (lukk-nuxt 0.12.0): the modal calling `confirmPassword()` and the page waiting in `withConfirmation()` are usually two `useLukkConfirmation()` calls, and the error is now held per app rather than per instance, so the page sees it. A pending action is also cancelled when its session ends — on `logout()` and on every sign-in (lukk-nuxt) — so a confirmation earned later, perhaps by another account on the same tab, can never run the old action unasked. And when a confirmation lands while the action's request is still out — earned by another action's modal — the `423` that request comes back with answers the request, not that confirmation: `withConfirmation` retries once with it instead of clearing it and asking again (lukk-nuxt 0.12.0).
 
 If you earn a step-up through a call of your own rather than `confirmPassword()` / `useLukkPasskeys().confirm()`, hand its result to `record()` so `confirmed` flips (and, in direct mode, the token is stored — in BFF mode the proxy keeps the token, and `record()` takes its `{ ok: true }` acknowledgement as it is), and pass a failure to `abandonIfUnearnable()` so a `403` ends a pending `withConfirmation()` instead of leaving the modal open.
 
 #### Per-page (a section)
 
-To gate a whole page/section instead, use the [`lukk-confirmed`](/authentication#route-middleware) route middleware — stack it after `lukk-auth`; it sends an unconfirmed user to `/confirm-password`:
+To gate a whole page/section instead, use the [`lukk-confirmed`](./authentication#route-middleware) route middleware — stack it after `lukk-auth`; it sends an unconfirmed user to `/confirm-password`:
 
 ```ts
 definePageMeta({ middleware: ['lukk-auth', 'lukk-confirmed'] })
 ```
 
-Confirmation is client-session state, so a hard reload re-confirms. The server's `lukk.confirm` (423) is the real enforcement either way — these client guards are UX.
+Confirmation is client-session state, so a hard reload re-confirms. The server's confirmation gate (423) is the real enforcement either way — these client guards are UX.
 
-Next: **[useLukkFetch](/use-lukk-fetch)**
+Next: **[useLukkFetch](./use-lukk-fetch)**
+
+<!-- #endregion client -->

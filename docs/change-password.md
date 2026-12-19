@@ -96,6 +96,8 @@ Distinct from Laravel's `PasswordReset`, which fires for the forgot-password flo
 
 On by default, like `logout_all`: it needs no configuration, and refusing a signed-in user the ability to change their own password isn't a sensible default. Turn it off where passwords live somewhere else — an identity provider, SSO, or your own endpoint that owns the column.
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 ### `useLukkChangePassword`
@@ -117,13 +119,13 @@ async function submit() {
 | `changePassword(input)` | Sends the change. Rejects with a `LukkError` on failure. |
 | `changing` | `true` while in flight — bind a submit button's `disabled` to it. |
 
-A change made while one is already in flight is **refused without a request** (rejects with `status: 409`). That isn't just bookkeeping for `changing`: the second request would carry a `current_password` the first has already replaced, so lukk reads it as a wrong password and spends one of the account's [consecutive-failure attempts](/account-lockout) — a double-submit would quietly eat the user's lockout budget and report a `422` for a change that had just succeeded.
+A change made while one is already in flight is **refused without a request** (rejects with `status: 409`). That isn't just bookkeeping for `changing`: the second request would carry a `current_password` the first has already replaced, so lukk reads it as a wrong password and spends one of the account's [consecutive-failure attempts](./account-lockout) — a double-submit would quietly eat the user's lockout budget and report a `422` for a change that had just succeeded.
 
 **Nothing else changes.** lukk keeps this session and revokes the others, so there's no token to swap and no re-login: the user stays where they are, and the other composables' state is already correct. That's why this composable is so small — a client that cleared session state here would log the user out of the tab they just secured.
 
 ### Showing validation errors
 
-A `422` rejects with a `LukkError` carrying Laravel's bag, keyed by field:
+A `422` rejects with a `LukkError` carrying validation errors keyed by field:
 
 ```ts
 import type { LukkError } from 'lukk-core'
@@ -145,8 +147,10 @@ async function submit() {
 ```
 
 > [!NOTE]
-> **[`useLukkForm`](/use-lukk-form) can't post here.** Its URLs resolve against your **app's** API base (`api.target`, or the proxy mount in BFF mode) — not lukk's auth base — so `form.post('/password')` would reach *your* `/password` route, not lukk's. That's by design: `useLukkForm` is for your own endpoints. lukk's auth endpoints are reached through the composables, which hold the right base.
+> **[`useLukkForm`](./use-lukk-form) can't post here.** Its URLs resolve against your **app's** API base (`api.target`, or the proxy mount in BFF mode) — not lukk's auth base — so `form.post('/password')` would reach *your* `/password` route, not lukk's. That's by design: `useLukkForm` is for your own endpoints. lukk's auth endpoints are reached through the composables, which hold the right base.
 
 In BFF mode the request goes through the proxy, so the browser still never holds a token.
 
-Next: **[Step-Up Confirmation](/confirmation)**
+Next: **[Step-Up Confirmation](./confirmation)**
+
+<!-- #endregion client -->

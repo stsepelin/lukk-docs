@@ -103,6 +103,8 @@ The new password is written to the column your model names (`getAuthPasswordName
 - **Sessions die by default.** `revoke_sessions` closes the "attacker keeps their session after the owner resets" hole — see above.
 - **No auto-login, no token leak.** Reset never mints tokens; the user re-authenticates through the normal login flow. Nothing secret is placed in the redirect URL beyond the broker's own reset token.
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 `useLukkPasswordReset()` owns both steps of the flow — requesting the link and submitting the new password — with a `sending`/`resetting` flag for each so you can disable buttons while a request is in flight. Both calls route through your configured transport (BFF proxy or direct), identically.
@@ -184,7 +186,7 @@ async function submit() {
   }
   catch (e) {
     // 422: a bad/expired token is reported on `email`, a weak/mismatched password on `password` —
-    // both in the `LukkError`'s Laravel `errors` bag ((e as LukkError).errors?.password?.[0]).
+    // both in the `LukkError`'s `errors` bag ((e as LukkError).errors?.password?.[0]).
     error.value = (e as LukkError).message
   }
 }
@@ -203,4 +205,6 @@ async function submit() {
 > [!NOTE]
 > Because a successful reset **revokes existing sessions** by default, any other logged-in device is signed out — the reset page's own session (if any) included. That's intentional: route to login afterwards.
 
-Next: **[Confirmation](/confirmation)**
+Next: **[Confirmation](./confirmation)**
+
+<!-- #endregion client -->

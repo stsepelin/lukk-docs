@@ -5,8 +5,10 @@ Lukk has two backends and a TypeScript client. All are pre-1.0. A minor release 
 | Component | Release target | Upgrade notes |
 | --- | --- | --- |
 | Laravel PHP | `lukk/lukk` 0.8.0 from 0.7.x | [PHP upgrade guide](https://github.com/stsepelin/lukk/blob/main/UPGRADE.md#upgrading-to-080-from-07x) · [Changelog](https://github.com/stsepelin/lukk/blob/main/CHANGELOG.md) |
-| Laravel Go | `github.com/stsepelin/lukk-go` v0.1.0, first tag | [Existing Go installations](https://github.com/stsepelin/lukk-go#upgrading-an-existing-go-installation) · [Release notes](https://github.com/stsepelin/lukk-go/blob/main/CHANGELOG.md) |
-| TypeScript and Nuxt | `lukk-core` and `lukk-nuxt` 0.13.0 from 0.12.0 | [Client upgrade guide](https://github.com/stsepelin/lukk-js/blob/main/UPGRADE.md#upgrading-to-0130-from-0120) · [Core changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/core/CHANGELOG.md) · [Nuxt changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/nuxt/CHANGELOG.md) |
+| Laravel Go | `github.com/stsepelin/lukk-go` v0.1.0, first tag | [Existing Go installations](/go/upgrading) · [Release notes](https://github.com/stsepelin/lukk-go/blob/main/CHANGELOG.md) |
+| TypeScript and Nuxt | `lukk-core` and `lukk-nuxt` 0.13.1 from 0.12.0 | [Client upgrade guide](https://github.com/stsepelin/lukk-js/blob/main/UPGRADE.md) · [Core changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/core/CHANGELOG.md) · [Nuxt changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/nuxt/CHANGELOG.md) |
+
+**Nuxt 0.13.1** replaces the raw family ID in a direct-mode logout note with a scoped digest. Review [browser storage](./transport-modes#direct-mode) when updating from 0.13.0.
 
 ## Rollout order
 

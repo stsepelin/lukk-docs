@@ -178,6 +178,8 @@ The returned `TokenPair` is a value object; the plaintext refresh token is avail
 > [!NOTE]
 > For sign-up specifically, prefer the first-party [registration endpoint](/registration) — it starts the session for you (and handles 2FA / email verification) instead of hand-rolling `startSession()`. On the client, a custom form that hits your own route can bind Laravel validation with the [lukk-js form helper](/use-lukk-form).
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 ### `useLukkAuth`
@@ -204,7 +206,7 @@ const {
 } = useLukkAuth()
 ```
 
-The API is identical in [both transport modes](/transport-modes) — only what happens under the hood differs. Each verb maps to a lukk route; see [the endpoints](#endpoints) above for the server contract. For `user` and `fetchUser`, see [The User](/user).
+The API is identical in [both transport modes](./transport-modes) — only what happens under the hood differs. Each verb maps to a lukk route; see [the endpoints](#endpoints) above for the server contract. For `user` and `fetchUser`, see [The User](./user).
 
 ### Logging in
 
@@ -231,20 +233,20 @@ async function onSubmit() {
 </script>
 ```
 
-On success, the token is persisted and the [user is loaded](/user) — `loggedIn` flips to `true`. A failed login throws a typed [`LukkError`](/lukk-core#errors) (`{ status, message, errors? }`). In BFF mode `login()` resolves to the proxy's `{ ok: true, expires_in }` (`BffSignInResult`) — the pair stays server-side — so narrow before reading `access_token` (`'access_token' in result`, or `isTwoFactorChallenge`).
+On success, the token is persisted and the [user is loaded](./user) — `loggedIn` flips to `true`. A failed login throws a typed [`LukkError`](./lukk-core#errors) (`{ status, message, errors? }`). In BFF mode `login()` resolves to the proxy's `{ ok: true, expires_in }` (`BffSignInResult`) — the pair stays server-side — so narrow before reading `access_token` (`'access_token' in result`, or `isTwoFactorChallenge`).
 
-**Custom login fields.** `email` and `password` are required, but you may pass **extra fields** — a `remember` flag, a captcha token, a tenant — and they reach Laravel as-is (no cast needed; the input type is `LoginInput = LoginCredentials & Record<string, unknown>`):
+**Custom login fields.** `email` and `password` are required, but you may pass **extra fields** — a `remember` flag, a captcha token, a tenant — and they reach the backend as submitted (no cast needed; the input type is `LoginInput = LoginCredentials & Record<string, unknown>`):
 
 ```ts
 await login({ email: email.value, password: password.value, remember: true, captcha: token.value })
 ```
 
-lukk ignores unknown fields on the default login path; to actually *act* on them (or accept a different credential field such as `username`), take over login on the **server** with [`Lukk::authenticateUsing`](/customization) — the closure receives the full request. `twoFactorChallenge` accepts extra fields the same way.
+The default login ignores unknown fields. Use [custom login logic](./customization#custom-login-logic) to validate extra fields. `twoFactorChallenge` accepts extra fields the same way.
 
 > [!NOTE]
-> If the user has two-factor authentication enabled, `login` does **not** log them in — it surfaces a challenge (`pendingTwoFactor` becomes `true`) for you to complete. See [Two-Factor Authentication](/two-factor-authentication).
+> If the user has two-factor authentication enabled, `login` does **not** log them in — it surfaces a challenge (`pendingTwoFactor` becomes `true`) for you to complete. See [Two-Factor Authentication](./two-factor-authentication).
 
-### Logging out
+### Logging out {#logging-out-1}
 
 ```ts
 const { logout } = useLukkAuth()
@@ -255,22 +257,22 @@ This revokes the session on lukk and clears the local state (access token, user,
 
 A second `logout()` while one is in progress joins it, and both settle with that one logout (lukk-nuxt 0.12.0). Earlier, a double click sent a second logout after the first had ended the session; it got a `401` it couldn't renew and left behind a logout note for a logout that was already done. Only a logout of the same session joins: if a sign-in issued a new session while the first logout was out, lukk-js ends that new session with a logout of its own, and a `logout()` called meanwhile joins it.
 
-**Await it before navigating away.** The logout request is sent with `keepalive`, so a navigation that starts right after it's sent doesn't cancel it — and if the page starts to unload (or goes hidden) while the logout is still waiting to send (for another tab's lock, or a refresh already out), it's sent right away — skipping the cross-tab lock, since the page is leaving. With lukk 0.7.0, which ends a session by its refresh cookie, that one request is all it takes. A browser fires `pagehide` only after the next page's response has arrived, so that page could still render signed in; the logout therefore leaves a note that the next page load finishes it from, before anything restores:
+**Await it before navigating away.** The logout request is sent with `keepalive`, so a navigation that starts right after it's sent doesn't cancel it — and if the page starts to unload (or goes hidden) while the logout is still waiting to send (for another tab's lock, or a refresh already out), it's sent right away — skipping the cross-tab lock, since the page is leaving. The server can end the session with the refresh cookie alone. A browser fires `pagehide` only after the next page's response has arrived, so that page could still render signed in; the logout therefore leaves a note that the next page load finishes it from, before anything restores:
 
 - **BFF:** a one-minute, same-site cookie (`__Host-lukk-logout`, namespaced like the session cookie), written the moment `logout()` is called. The next request carries it, and the server ends the session before rendering — that page is signed out at once. The visitor's other tabs are told straight away (see **Across tabs**, below), and the same note answers their re-check. Every response that starts a new session clears the note, so it never ends a sign-in that came after it, from any tab. That page's response never clears the session cookie — the logout request the browser sent does that — so a sign-in racing it keeps the cookie it just received. While the note is on a request, the server treats it as signed out — SSR hydration, `getLukkAccessToken` (your own server middleware included) and the app-API proxy — so if lukk can't be reached, the page still renders signed out and the browser finishes the logout itself, in the background.
 
-  Two numbers bound what that page load costs. The server waits at most **5 seconds** on lukk before rendering signed out and leaving the rest to the browser; after a logout that didn't go through it leaves **that session** alone for **10 seconds**, so a page load that fires a dozen requests doesn't wait the timeout a dozen times. Both are held per **server process** and, unlike the record of replaced sessions, are *not* covered by [`session.sharedStore`](/configuration#session-sharedstore) — behind a load balancer without sticky sessions, another instance can spend the timeout again. That is a latency cost, not a correctness one: the visitor reads as signed out on every instance, because the note is on the request.
+  Two numbers bound what that page load costs. The server waits at most **5 seconds** on lukk before rendering signed out and leaving the rest to the browser; after a logout that didn't go through it leaves **that session** alone for **10 seconds**, so a page load that fires a dozen requests doesn't wait the timeout a dozen times. Both are held per **server process** and, unlike the record of replaced sessions, are *not* covered by [`session.sharedStore`](./configuration#session-sharedstore) — behind a load balancer without sticky sessions, another instance can spend the timeout again. That is a latency cost, not a correctness one: the visitor reads as signed out on every instance, because the note is on the request.
 
   When the logout does go through, the server drops the note and answers with `__Host-lukk-signed-out` — a **ten-second** cookie, so the page's restore knows it is signed out without asking lukk and can tell the visitor's other tabs. A cookie rather than a value in the page payload, because a page can be cached and a cookie is per browser. It is withheld — along with any session cookie the logout's own token renewal re-sealed — when a sign-in replaced that session while the response was being produced: that browser now holds a newer session, and either cookie landing late would put it back on the old one. Without it the page simply restores as it normally would.
-- **Direct:** a per-tab note naming the session — the access token's family (`fid`). The next page load in that tab (within a minute) restores, and logs out only if it restored that same session; a newer sign-in, from anywhere, is kept. A note written before any token was known, or against a custom `TokenIssuer` that leaves `fid` out, names no session, so the next page load has only the rule below to go on.
+- **Direct mode** stores a per-tab logout note. Since `lukk-nuxt` 0.13.1, the note holds a digest of the app scope, logout time and session family ID (`fid`). Within one minute, the next page can compare the restored family with the note and end only the intended session. The client upgrades older notes when storage permits. Without a known family, the client relies on the sign-in time below.
 
-  **Both transports check for a later sign-in before sending a logout.** When a pending logout reaches the front of the cross-tab queue, lukk-js checks the last sign-in time recorded in `localStorage`. A later sign-in cancels the queued logout. Sign-ins outside lukk-js or cleared records cannot provide this protection. In lukk-nuxt 0.13.0, the client also abandons an unsent logout after 24 hours. A suspended tab may wake after the [sign-in record](/transport-modes#direct-mode) has expired and cannot safely determine which session it would end.
+  **Both transports check for a later sign-in before sending a logout.** When a pending logout reaches the front of the cross-tab queue, lukk-js checks the last sign-in time recorded in `localStorage`. A later sign-in cancels the queued logout. Sign-ins outside lukk-js or cleared records cannot provide this protection. In lukk-nuxt 0.13.0, the client also abandons an unsent logout after 24 hours. A suspended tab may wake after the [sign-in record](./transport-modes#direct-mode) has expired and cannot safely determine which session it would end.
 
   **"After that logout was asked for" is read from the note itself, not from the page that finishes it.** In BFF mode the `__Host-lukk-logout` cookie carries the moment `logout()` was called, so a sign-in that was already on the wire when the finishing page loaded — sent before it, landing after — still counts as having happened since. A direct-mode note carries the same time in its own record. A note written by a release that predates the value, or whose value isn't a plausible time — tampered with, or dated after the moment it is read — falls back to the finishing page's clock, which is the older, slightly narrower behaviour. Sign-in records get no tolerance either: lukk-js clamps every time it writes to the present, so a record dated in the future is ignored rather than allowed to stand every logout down.
 
-  **The kept sign-in costs the old session.** When a newer sign-in lands before that page load runs, the note names a session the browser no longer holds, and the only credential that could end it — the refresh cookie — now belongs to the new one. The note is dropped and the older session stays live on lukk until its refresh token expires, even though the visitor asked for it to end. Keeping it is the lesser harm: the alternative is ending the session they just signed into. BFF mode doesn't have this gap, because a sign-in there revokes the session it replaces on lukk, server-side; direct mode has no server to do that from. In BFF mode both that revoke and a logout present the session's current tokens from the [rotation journal](/transport-modes#a-slow-rotation), not the cookie's (lukk-nuxt 0.12.0): after a rotation the browser never received, the cookie's refresh token is a spent one, and lukk read it as a reuse — revoking the family, as wanted, but with a [`RefreshTokenReused`](/events#refreshtokenreused) theft alarm. If it matters, shorten [`refresh_ttl`](/configuration#token-lifetimes), or have the app call `revokeOtherSessions()` after a sign-in.
+  **The kept sign-in costs the old session.** When a newer sign-in lands before that page load runs, the note names a session the browser no longer holds, and the only credential that could end it — the refresh cookie — now belongs to the new one. The note is dropped and the older session stays live on lukk until its refresh token expires, even though the visitor asked for it to end. Keeping it is the lesser harm: the alternative is ending the session they just signed into. BFF mode doesn't have this gap, because a sign-in there revokes the session it replaces on lukk, server-side; direct mode has no server to do that from. In BFF mode both that revoke and a logout present the session's current tokens from the [rotation journal](./transport-modes#a-slow-rotation), not the cookie's (lukk-nuxt 0.12.0): after a rotation the browser never received, the cookie's refresh token is a spent one, and lukk read it as a reuse — revoking the family, as wanted, but with a [`RefreshTokenReused`](./events#refreshtokenreused) theft alarm. If it matters, shorten [the refresh lifetime](./configuration#token-lifetimes), or have the app call `revokeOtherSessions()` after a sign-in.
 
-Against an older lukk with an expired access token, `logout()` still has to renew the token and retry first, and a full page load can cancel that (in direct mode; the BFF renews on the server). `logout()` can also reject — a session that was already gone, a network failure, a `429` from lukk 0.7.0's logout throttle — and it clears local state either way. A `401` whose token renewal ran and still came back rejected means there was no session left to end — and only then is the note dropped. A `401` the renewal could not follow up (throttled, offline) keeps the note, because the session may well be live; anything else means the same (in direct mode the refresh cookie survives, and the next page load restores it), so offer a retry rather than sending the user on:
+On PHP releases before 0.7 with an expired access token, `logout()` still has to renew the token and retry first, and a full page load can cancel that (in direct mode; the BFF renews on the server). `logout()` can also reject — a session that was already gone, a network failure, a `429` from the logout throttle — and it clears local state either way. A `401` whose token renewal ran and still came back rejected means there was no session left to end — and only then is the note dropped. A `401` the renewal could not follow up (throttled, offline) keeps the note, because the session may well be live; anything else means the same (in direct mode the refresh cookie survives, and the next page load restores it), so offer a retry rather than sending the user on:
 
 ```ts
 try {
@@ -318,7 +320,7 @@ You don't normally call `initSession()` yourself — the plugin does. It's expos
 | `true` | `false` | `false` | Signed out |
 | `true` | `false` | `true` | Couldn't tell — see [below](#when-the-restore-can-t-reach-an-answer) |
 
-`loggedIn` means "a user was loaded", so an app with no [`user.endpoint`](/user) reads as signed out even with a valid session.
+`loggedIn` means "a user was loaded", so an app with no [`user.endpoint`](./user) reads as signed out even with a valid session.
 
 The "couldn't tell" row is also where a tab lands when **another tab changes the session** — signs in as someone else — and this tab can't reload the user (the endpoint is down). Rather than keep the previous account on screen while requests run as the new one, `user` becomes `null` and `restoreFailed` is `true`; a retry with `initSession()` picks the session up.
 
@@ -326,11 +328,11 @@ The "couldn't tell" row is also where a tab lands when **another tab changes the
 
 #### Where it's `false`
 
-On the **client**, `ready` is already `true` by the time route middleware, component `setup()`, and `onMounted` run: Nuxt awaits the restore plugin before the initial navigation and before mounting the app. When the server [hydrated the user](/transport-modes#ssr-hydration), it's `true` from the very first line of code.
+On the **client**, `ready` is already `true` by the time route middleware, component `setup()`, and `onMounted` run: Nuxt awaits the restore plugin before the initial navigation and before mounting the app. When the server [hydrated the user](./transport-modes#ssr-hydration), it's `true` from the very first line of code.
 
 It is `false`:
 
-- **During any server render that didn't hydrate a user.** That includes an anonymous visitor, [direct mode](/transport-modes#direct-mode) (the server never sees the refresh cookie), `ssrHydrate: false`, prerendered routes, a session the server couldn't refresh, and a user endpoint that failed on the server. The server can't tell these apart, so it doesn't claim to know — the client decides after its restore.
+- **During any server render that didn't hydrate a user.** That includes an anonymous visitor, [direct mode](./transport-modes#direct-mode) (the server never sees the refresh cookie), `ssrHydrate: false`, prerendered routes, a session the server couldn't refresh, and a user endpoint that failed on the server. The server can't tell these apart, so it doesn't claim to know — the client decides after its restore.
 - **In a plugin that runs before lukk's `lukk:session-restore`** — see [Waiting from a plugin or a store](#waiting-from-a-plugin-or-a-store).
 
 > [!WARNING]
@@ -511,16 +513,16 @@ A sign-in in BFF mode also revokes, on lukk, the session it replaced — so a si
 
 The limits:
 
-- The record is kept for ten minutes, per server process — unless [`session.sharedStore`](/configuration#session-sharedstore) names a storage mount every instance shares. It holds at most 50,000 sessions; past that the oldest stop being guarded, and lukk-nuxt logs a console warning once. Without one, behind a load balancer without sticky sessions (or on serverless and edge runtimes, where a process is an instance or isolate) a request another instance serves isn't covered.
+- The record is kept for ten minutes, per server process — unless [`session.sharedStore`](./configuration#session-sharedstore) names a storage mount every instance shares. It holds at most 50,000 sessions; past that the oldest stop being guarded, and lukk-nuxt logs a console warning once. Without one, behind a load balancer without sticky sessions (or on serverless and edge runtimes, where a process is an instance or isolate) a request another instance serves isn't covered.
 - A cookie can still land in the moment between a response's headers leaving the server and the browser storing them.
-- If a sign-in's response never reaches the browser, the new session it created is never used — and without lukk 0.7.0's [`claim_seconds`](/configuration#refresh-behavior), it stays alive on lukk until it expires. With it on, a session not used within that window is revoked on its first later use. lukk-js sends a claim right after every sign-in (`POST /auth/session/claim`), which is what normally keeps an app that makes no request for a while from being signed out — but it is **fire-and-forget and its rejection is swallowed**, so a claim lost to a network blip or refused by the [claim limiter](/configuration#throttles-without-a-key-of-their-own) is never retried. An app that then makes no authenticated request and doesn't refresh inside the window is signed out at its next use, exactly as an unclaimed session should be. Set the window generously (`600` suits most apps) rather than relying on the claim landing. (The session a sign-in replaced is revoked either way.)
-- Where the browser has no Web Locks (an older browser, plain http), or the lock isn't granted within its cap, the cross-tab ordering is lost: a logout in another tab can then clear a new sign-in's cookie in direct mode (the BFF still keeps it), and tabs can refresh the same token at once. Keep `grace_seconds` above `0` — it also covers two BFF instances refreshing the same session.
-- The proxy's background revokes (of a replaced session, or a dropped rotation) reach lukk from the BFF server. lukk 0.7.0's logout throttle counts lookups that miss *and* those for a session already revoked, so behind a BFF — after a "log out everywhere", say — they can share one bucket with every visitor's logout. Set [`clientIpHeader`](/configuration#clientipheader).
+- If a sign-in's response never reaches the browser, the new session it created is never used — and without the [first-use deadline](./configuration#refresh-behavior), it stays alive on lukk until it expires. With it on, a session not used within that window is revoked on its first later use. lukk-js sends a claim right after every sign-in (`POST /auth/session/claim`), which is what normally keeps an app that makes no request for a while from being signed out — but it is **fire-and-forget and its rejection is swallowed**, so a claim lost to a network blip or refused by the [claim limiter](./configuration#throttles-without-a-key-of-their-own) is never retried. An app that then makes no authenticated request and doesn't refresh inside the window is signed out at its next use, exactly as an unclaimed session should be. Set the window generously (`600` suits most apps) rather than relying on the claim landing. (The session a sign-in replaced is revoked either way.)
+- Where the browser has no Web Locks (an older browser, plain http), or the lock isn't granted within its cap, the cross-tab ordering is lost: a logout in another tab can then clear a new sign-in's cookie in direct mode (the BFF still keeps it), and tabs can refresh the same token at once. Keep the refresh grace window above zero — it also covers two BFF instances refreshing the same session.
+- The proxy's background revokes (of a replaced session, or a dropped rotation) reach lukk from the BFF server. The logout throttle counts lookups that miss *and* those for a session already revoked, so behind a BFF — after a "log out everywhere", say — they can share one bucket with every visitor's logout. Set [`clientIpHeader`](./configuration#clientipheader).
 
 A misconfigured endpoint (a `404`, say) also counts as "couldn't tell", and retrying won't fix that. If `restoreFailed` shows up in development, check your `baseURL` and `user.endpoint` first.
 
 > [!NOTE]
-> **Behind a BFF, set [`clientIpHeader`](/configuration#clientipheader) — and configure Laravel's `TrustProxies` for it.** Without both, every visitor's refresh reaches lukk from the BFF's own address and shares one rate-limit bucket: 30 per minute by default, for the whole app. Ordinary traffic can exhaust that — a signed-in visitor refreshes whenever their access token has expired, so a few dozen of them arriving in the same minute is enough — and the rest of that minute puts every restoring visitor into the "couldn't reach the server" state. The refresh token isn't consumed by a throttled attempt, so nobody is signed out, but nobody can be restored either until the limit resets. It needn't be accidental, either: one visitor with an account can use up the shared bucket on purpose.
+> **Behind a BFF, set [`clientIpHeader`](./configuration#clientipheader) — and configure your backend to trust only the BFF proxy.** Without both, every visitor's refresh reaches lukk from the BFF's own address and shares one rate-limit bucket: 30 per minute by default, for the whole app. Ordinary traffic can exhaust that — a signed-in visitor refreshes whenever their access token has expired, so a few dozen of them arriving in the same minute is enough — and the rest of that minute puts every restoring visitor into the "couldn't reach the server" state. The refresh token isn't consumed by a throttled attempt, so nobody is signed out, but nobody can be restored either until the limit resets. It needn't be accidental, either: one visitor with an account can use up the shared bucket on purpose.
 
 #### What `ready` deliberately doesn't do
 
@@ -568,7 +570,7 @@ definePageMeta({ middleware: 'lukk-guest' })
 </script>
 ```
 
-`lukk-verified` and `lukk-confirmed` act only on an **authenticated** user, so stack them after `lukk-auth`. They're the client-side redirect; the server's [`lukk.verified`](/email-verification) (409) and [`lukk.confirm`](/confirmation) (423) are the real enforcement.
+`lukk-verified` and `lukk-confirmed` act only on an **authenticated** user, so stack them after `lukk-auth`. They're the client-side redirect; the server's [email verification gate](./email-verification) (409) and [confirmation gate](./confirmation) (423) are the real enforcement.
 
 ```vue
 <script setup lang="ts">
@@ -577,4 +579,6 @@ definePageMeta({ middleware: ['lukk-auth', 'lukk-verified', 'lukk-confirmed'] })
 </script>
 ```
 
-Next: **[The User](/user)**.
+Next: **[The User](./user)**.
+
+<!-- #endregion client -->

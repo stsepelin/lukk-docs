@@ -1,8 +1,10 @@
 # Introduction
 
+This edition covers **Laravel PHP** and the shared TypeScript client. Use the PHP / Go switch in the header to open the same topic for [Laravel Go](/go/introduction). The switch changes only the documentation.
+
 lukk is a small, focused authentication system for **first-party** applications — apps where you own both the client and the API, so there's no third party to delegate to. It has two halves that are designed and documented together:
 
-- **lukk** (Laravel) issues short-lived **access tokens** (signed JWTs) and long-lived, opaque, **rotating refresh tokens**, with reuse detection and instant revocation.
+- **lukk** (Laravel PHP) issues short-lived **access tokens** (signed JWTs) and long-lived, opaque, **rotating refresh tokens**, with reuse detection and instant revocation.
 - **lukk-js** (TypeScript / Nuxt) is the client that talks to it — attaching the bearer, refreshing on a 401 and retrying the request once, and driving the 2FA and passkey ceremonies.
 
 lukk-js mirrors lukk's HTTP contract in TypeScript and is [conformance-tested against a real lukk instance](/architecture#conformance), so the types you code against can't silently drift from the server.
