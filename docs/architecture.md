@@ -37,7 +37,11 @@ If you've used `Sanctum::usePersonalAccessTokenModel()`, you already know how to
 
 ### Where the concrete code lives
 
-The default implementations bound to each contract live under `Tokens/`, `Refresh/`, `Lockout/`, `TwoFactor/`, `Passkeys/`, `Support/`, and `Http/Responses/`. The signing/verification material is resolved by `Tokens\Jwt\KeyRing`, with the algorithm pinned from config (never read from the token header). Responses implement Laravel's `Responsable` contract so you can reshape the output.
+The default implementations bound to each contract live under `Tokens/`, `Refresh/`, `Lockout/`, `TwoFactor/`, `Passkeys/`, `Support/`, and `Http/Responses/`. The signing/verification material is resolved by `Tokens\Jwt\KeyRing`, with the permitted algorithm pinned in configuration. The token’s `alg` header must match. Responses implement Laravel's `Responsable` contract so you can reshape the output.
+
+## Server (Laravel Go)
+
+The [Go module](https://github.com/stsepelin/lukk-go) serves the same clients. The root package exposes actions and repository contracts. `auth.Via` runs the request guard, and a verified principal carries request identity and grants. Account models live under `models/`, schema changes under `database/migrations/` and the loopback development executable under `cmd/lukk/`. A custom repository must use the supplied context so the selected guard, connection and transaction stay together. The caller that owns the transaction commits or rolls it back.
 
 ## Client (Nuxt)
 
@@ -98,7 +102,9 @@ It doesn't stop at shapes — it completes the real ceremonies: a genuine TOTP c
 
 ## Quality gate
 
-Both packages enforce **100% test coverage**: lukk-js on statements, branches, functions and lines (Vitest thresholds), lukk on lines (`pest --coverage --min=100`, which measures line coverage only). Mutation testing gates both halves too — Stryker on `lukk-core` and `lukk-nuxt` at a break threshold of 100%, Pest's own mutation testing on the PHP package at a floor of 99 — because 100% coverage says every line ran, not that any test would fail if it behaved differently. Lint and type-checking run in CI alongside the coverage gate and the conformance suite. The Nuxt runtime is unit-tested through a lightweight `#imports` mock, so the tests run without booting Nuxt; the PHP suite runs on Testbench against an in-memory sqlite database.
+The projects measure different coverage dimensions at a 100% threshold. Pest checks PHP lines. Go checks statements across SQLite, PostgreSQL, MySQL and MariaDB. Vitest checks statements, branches, functions and lines in `lukk-core` and `lukk-nuxt`.
+
+Pest and Stryker require a score of 100% on the mutations they evaluate. Go runs its own mutation suite. A passing run covers only the selected code and behaviors. Include integration tests for deployment-specific brokers, listeners and proxy settings.
 
 ## References
 

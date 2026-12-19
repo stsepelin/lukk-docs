@@ -4,6 +4,8 @@ lukk dispatches a small set of Laravel events at security-relevant moments. Atta
 
 ## Security events
 
+Use low-cardinality diagnostics. Keep user IDs, family IDs, credential IDs, addresses, identifier digests and raw event payloads out of general logs. Resolve the specific account in a restricted notification or incident workflow when needed.
+
 ### RefreshTokenReused
 
 When a refresh token that was already consumed is replayed after the [grace window](/tokens-and-rotation#the-grace-window), lukk force-revokes the entire token family and dispatches `Lukk\Events\RefreshTokenReused`. This is a token-theft signal — listen for it to log or alert:
@@ -15,7 +17,6 @@ use Lukk\Events\RefreshTokenReused;
 
 Event::listen(function (RefreshTokenReused $event) {
     Log::warning('Refresh token reuse detected', [
-        'family' => $event->familyId,
         'reason' => $event->reason,
     ]);
 });
@@ -48,18 +49,17 @@ The [grace window](/tokens-and-rotation#the-grace-window) tolerates a re-consump
 
 ```php
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Lukk\Events\RefreshFamilyForked;
 
 Event::listen(function (RefreshFamilyForked $event) {
     Log::warning('Refresh family fan-out', [
-        'user' => $event->userId,
-        'family' => $event->familyId,
         'live' => $event->liveTokens,
     ]);
 });
 ```
 
-It is **advisory by design**. Revoking automatically on a fork would mean revoking on suspicion — exactly the false logout the grace window exists to prevent — so lukk reports it and leaves the decision to you. A legitimate client settles at two or three siblings; a forked family keeps growing.
+The event carries `$userId`, `$familyId` and `$liveTokens`. It is **advisory by design**. Revoking automatically on a fork would mean revoking on suspicion — exactly the false logout the grace window exists to prevent — so lukk reports it and leaves the decision to you. A legitimate client settles at two or three siblings; a forked family keeps growing.
 
 ### PasskeyCloneDetected
 
@@ -67,17 +67,15 @@ When [passkeys](/passkeys) are enabled, an assertion whose signature counter *re
 
 ```php
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Lukk\Events\PasskeyCloneDetected;
 
 Event::listen(function (PasskeyCloneDetected $event) {
-    Log::warning('Possible passkey clone', [
-        'user' => $event->userId,
-        'credential' => $event->credentialId,
-    ]);
+    Log::warning('Possible passkey clone');
 });
 ```
 
-The event carries `$userId` and `$credentialId`. A **zero** counter is never flagged — synced passkeys always report `0`.
+The event carries `$userId` and `$credentialId`. A stored counter of zero does not establish a previous positive value. Once a positive counter has been stored, a new value of zero is a regression. See [passkey counter checks](/passkeys#security-notes).
 
 From lukk 0.7.0 it also fires for a non-zero counter that **did not advance** because another assertion got there first. Two concurrent assertions presenting the same counter used to both pass, since each read the stored value before either wrote it; the update is now forward-only and reports whether it won, and the loser is refused as a clone (WebAuthn L3 §6.1.1). The assertion is refused in either case. A credential deleted mid-ceremony, whose update also writes nothing, is refused without the event — only a row that is still there lost a race worth an alarm.
 
@@ -87,10 +85,11 @@ When the opt-in [account lockout](/account-lockout) is on, `Lukk\Events\AccountL
 
 ```php
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Lukk\Events\AccountLocked;
 
 Event::listen(function (AccountLocked $event) {
-    Log::warning('Account locked', ['purpose' => $event->purpose, 'subject' => $event->subject]);
+    Log::warning('Account locked', ['purpose' => $event->purpose, 'guard' => $event->guard]);
 });
 ```
 
@@ -102,7 +101,7 @@ Event::listen(function (AccountLocked $event) {
 | `idn:sha256:<digest>` | A lock on a folded identifier, including identifiers without an account. A digest can still be linked to a person. Keep it out of logs and use the account’s `id:` event for notifications. |
 | `<user id>` (bare) | A `two_factor` or `confirm` (step-up) lock. |
 
-Locks written before lukk 0.7.0 for an identifier naming no account carry the older `idn:<identifier>` form. Because a login failure counts against both the fold and the account, `AccountLocked` can fire **twice** for one run when both reach the cap — act on the `id:` one.
+Keep every `$subject` form out of logs, including the plaintext `idn:<identifier>` value used for unresolved identifiers before lukk 0.7.0. Because a login failure counts against both the fold and the account, `AccountLocked` can fire **twice** for one run when both reach the cap — act on the `id:` one.
 
 ### TokenAbilityDenied
 
@@ -116,7 +115,7 @@ When a user [erases their account](/account-deletion):
 
 | Event | Fires | Properties |
 |---|---|---|
-| `AccountDeleting` | **Before** anything is erased, inside the transaction that erases it. Erase or anonymize your own domain data here: a listener that throws rolls the erasure back. Listen **synchronously** — a queued listener is pushed at dispatch and runs even if the transaction then rolls back — and keep it fast and transactional. Sessions are already revoked by then, so a throw still leaves the user logged out everywhere. | `$user` (the whole model, still intact), `$guard` |
+| `AccountDeleting` | **Before** anything is erased, inside the transaction that erases it. Erase or anonymize your own domain data here: a listener that throws rolls the erasure back. Listen **synchronously** — a queued listener is pushed at dispatch and runs even if the transaction then rolls back — and keep it fast and transactional. The initiating guard's tracked sessions remain revoked if disposal fails. Check other guards and issuers separately. | `$user` (the whole model, still intact), `$guard` |
 | `AccountDeleted` | **After** the enclosing Laravel transaction commits. Rollback discards this event. For work that must not roll back or hold a transaction open: telling a downstream processor to erase its copy, an audit record. Minimize any queued payload and restrict queue retention. | `$userId`, `$identifier` (the `lukk.username` value — personal data, keep it out of logs), `$guard` |
 
 `AccountDeleting` carries the whole model, so never queue it: that would serialize the email, password hash and encrypted TOTP secret into `jobs` and `failed_jobs`, which outlive the erasure.
@@ -138,7 +137,7 @@ Deliberately distinct from Laravel's `Illuminate\Auth\Events\PasswordReset` in t
 
 ### Authenticator events
 
-**lukk 0.7.0.** NIST SP 800-63B-4 §4.1.2.1 requires telling the subscriber, through another channel, when an authenticator is bound to their account. lukk sends no mail, so it dispatches an event every time one is bound or removed, and you send the notice. Without them, an attacker holding a stolen session and a step-up could enrol their own key, or remove the victim's second factor, with nothing for your app to hang a warning on.
+**Your application delivers the notice.** [NIST SP 800-63B-4 §4.1.2.1](https://pages.nist.gov/800-63-4/sp800-63b.html#binding) requires an independent notification when an authenticator is added. PHP and Go publish events. Neither sends a binding notice automatically. Use an established channel independent of the binding request and provide a way to report an unexpected change. In Go, subscribe through `laravel.Listen` or `Hooks.OnEvent` and resolve the recipient on the event's guard. The PHP events below are available from lukk 0.7.0.
 
 | Event | Fires when | Properties |
 |---|---|---|
@@ -148,7 +147,7 @@ Deliberately distinct from Laravel's `Illuminate\Auth\Events\PasswordReset` in t
 | `PasskeyRegistered` | A passkey is stored. | `$user`, `$credentialId`, `$name` (nullable) |
 | `PasskeyDeleted` | A credential was actually removed — by the user, or by a reset with [`revoke_passkeys`](/password-reset#session-revocation) on (one event per passkey). Not by [account erasure](/account-deletion). | `$user`, `$credentialId` |
 
-All five are in `Lukk\Events`, and `$user` is the resolved `Authenticatable`. Names follow Fortify's where one exists. They use `SerializesModels`, like `PasswordChanged` and Laravel's own `PasswordReset` (lukk 0.7.0): a queued listener receives the user re-read from the database when the job runs, rather than the whole model — password hash, encrypted TOTP secret, recovery-code hashes — written into `jobs.payload` and, on failure, `failed_jobs`. A user deleted before the job runs fails it with `ModelNotFoundException`; copy what you need when queuing if that matters. Send the notice somewhere the attacker doesn't control — the account's email, not an in-app banner they can dismiss:
+All five PHP events use `SerializesModels`. A queued listener reloads an Eloquent user by identifier and can fail if the user was deleted. Keep payloads minimal and monitor failed jobs. The example assumes a notifiable user and an application-defined `SignInMethodChanged` notification implementing `ShouldQueue` with Laravel's `Queueable` trait. Use [after-commit dispatch](https://laravel.com/php/docs/13.x/notifications#queued-notifications-and-database-transactions) so a rolled-back change sends no notice.
 
 ```php
 use Illuminate\Support\Facades\Event;
@@ -165,10 +164,11 @@ Event::listen([
     PasskeyRegistered::class,
     PasskeyDeleted::class,
 ], function (object $event) {
-    // A queued notification: "a sign-in method on your account changed — if this wasn't you, …"
-    $event->user->notify(new SignInMethodChanged($event::class));
+    $event->user->notify((new SignInMethodChanged($event::class))->afterCommit());
 });
 ```
+
+Test delivery and rollback for passkey registration and TOTP confirmation. Deduplicate retries by the individual change, alert on exhausted deliveries and keep credentials out of queue payloads and logs. A dispatched event alone gives no evidence that the notice reached the user.
 
 ### RecoveryCodeUsed
 

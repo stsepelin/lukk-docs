@@ -42,7 +42,9 @@ One credential still does: the **two-factor login challenge token**. It is issue
 - Clean SSR: the server reads the sealed session and hydrates both the authenticated **data** and the auth **state** (`user` / `loggedIn`), so authenticated pages render logged-in on the first paint — no flash, no `<ClientOnly>` (see [SSR hydration](#ssr-hydration)).
 - No CORS — the browser only talks to your own origin.
 
-**The CSRF trade-off.** Moving tokens server-side trades XSS-exfiltration risk for CSRF risk: the proxy is authenticated by the ambient session cookie. lukk-nuxt closes this — the session cookie is `__Host-lukk-session` (`SameSite=Strict; Secure; HttpOnly; Path=/`, no `Domain`), **and** the proxy rejects any state-changing request whose `Origin` doesn't match your app (a `403`), as well as a `cross-site` or `same-site` `GET` that isn't a top-level navigation — an `<img>` on a sibling subdomain pointing at `/api/_lukk/account/export`, say (lukk-nuxt 0.12.0). Only `Sec-Fetch-Dest: document` counts as top-level: a navigation into an `<iframe>`, `<frame>`, `<embed>` or `<object>` is a navigation too, but it is the embedding site's doing, not a link the visitor followed (Fetch Metadata Request Headers §2.1). The [app-API proxy](#authenticating-your-own-api-in-bff) applies the same rule. You don't need to add your own CSRF layer for `/api/_lukk/**`.
+**CSRF checks.** The production BFF uses `__Host-lukk-session` with `SameSite=Strict`, `Secure`, `HttpOnly`, `Path=/` and no `Domain`. Both the auth and app-API proxies reject a foreign or invalid `Origin` on state changes with `403`. `Sec-Fetch-Site: cross-site` or `same-site` also blocks a state change even when another check would pass. For `GET` and `HEAD` from either of these contexts, only a top-level document navigation (`Sec-Fetch-Dest: document`) is allowed. Embedded images and frames are refused.
+
+**lukk-nuxt 0.13.0.** A request carrying a `Cookie` header on any method except `GET` or `HEAD` needs a matching `Origin` or `Sec-Fetch-Site: same-origin`. Without either, the proxies return `403`. Cookie-free clients can still omit both headers. Preserve the browser's original `Origin`, public `Host` and Fetch Metadata at the edge. Never manufacture a trusted origin for an incoming request. Test SSR calls and custom logout handlers before rollout. See [OWASP's Fetch Metadata guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#use-fetch-metadata-headers-to-verify-nature-of-the-request).
 
 **What else the proxy holds the line on** (lukk-nuxt 0.12.0):
 
@@ -69,7 +71,9 @@ One credential still does: the **two-factor login challenge token**. It is issue
 
 ### Sealed session size {#sealed-session-size}
 
-The BFF seals the session ID, access token, refresh token and any confirmation proof together. Up to 3,800 characters of sealed data fit in the original cookie. Larger seals use two to six cookies, with suffixes `.1` through `.5` on the additional parts. This leaves room for cookie names and attributes under the [4096-octet per-cookie limit](https://httpwg.org/specs/rfc6265bis.html#section-5.6). Missing or mixed parts cannot authenticate. A smaller replacement removes unused parts. Browser logout clears the session and its parts together.
+**Multi-cookie sessions require `lukk-nuxt` 0.13.0 or later.** Version 0.12.0 reads only a single cookie. Confirm 0.13.0 is [available on npm](https://www.npmjs.com/package/lukk-nuxt) and installed on every BFF instance before switching to larger signatures.
+
+The updated BFF seals the session ID, access token, refresh token and any confirmation proof together. Up to 3,800 characters of sealed data fit in the original cookie. Larger seals use two to six cookies, with suffixes `.1` through `.5` on the additional parts. This leaves room for cookie names and attributes under the [4096-octet per-cookie limit](https://httpwg.org/specs/rfc6265bis.html#section-5.6). Missing or mixed parts cannot authenticate. A smaller replacement removes unused parts. Browser logout clears the session and its parts together.
 
 The total sealed-data limit is **22,800 characters**. Above it the BFF refuses the write. Keep [custom claims](/customization) small and test the largest expected signature with a confirmation proof. Check the combined `Cookie` request header, the separate `Set-Cookie` response fields and the upstream `Authorization` header at every hop. Deploy the updated BFF on every instance before enabling larger signatures. Older versions can only read single-cookie sessions.
 
@@ -205,8 +209,10 @@ To call your app API from a page or `useAsyncData`, use the auth-aware [`useLukk
 >
 > | Key | Store | Holds |
 > |---|---|---|
-> | `lukk:logging-out:<app.baseURL>[#<session.name>]` | `sessionStorage` (direct only) | A logout started but not known to have finished: the moment it was asked for, and the session's refresh-token family (`fid`) when one was known. One minute. |
+> | `lukk:logging-out:<app.baseURL>[#<session.name>]` | `sessionStorage` (direct only) | A logout started but not known to have finished: the moment it was asked for, and the session's refresh-token family (`fid`) when one was known. Usable for one minute. |
 > | `lukk:signed-in-at:<app.baseURL>[#<session.name>]` | `localStorage` (**both** transports) | When a sign-in was last *sent*, in any tab. Read by **every** logout, in both transports, right before it sends: a sign-in recorded since that logout was asked for stands it down. |
+>
+> **lukk-nuxt 0.13.0.** The client discards expired direct-mode logout notes when read and schedules removal of new notes at one minute. The shared sign-in timestamp has a 24-hour retention window. After that interval the client abandons an unsent logout, including when a suspended tab wakes. The client checks expiry on startup and schedules cleanup while the app runs. Browser suspension or blocked storage can delay physical deletion until a later successful load. Neither entry contains a bearer or refresh token.
 >
 > Both exist so the page load after a logout can finish it — see [Logging out](/authentication#logging-out-1). **Clearing `localStorage` on logout**, a common idiom, deletes the second one, and a note with no family then has no way to tell that a later sign-in has already superseded it: the next page load can end the **newer** session. If you clear storage on logout, `await logout()` first and leave lukk's two keys alone.
 

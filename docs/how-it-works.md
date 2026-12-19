@@ -30,7 +30,7 @@ On every subsequent request the client attaches the access token as `Authorizati
 
 lukk's guard (`auth:api`, backed by the `lukk-jwt` driver) verifies the access token statelessly:
 
-- the **algorithm is pinned** from config and never read from the token header (the alg-confusion defense);
+- the **algorithm is pinned** in configuration and the token’s `alg` header must match;
 - `iss`, `aud`, and `exp`/`nbf` are validated, and the `typ=at+jwt` header is asserted;
 - the **denylist** is checked by both `jti` (this token) and `fid` (this whole session).
 

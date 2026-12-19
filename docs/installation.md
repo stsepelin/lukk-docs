@@ -1,6 +1,10 @@
 # Installation
 
-lukk has a server half (Laravel) and a client half (Nuxt or another TypeScript app). Set up the server first — it's the source of truth — then point a client at it.
+Choose one backend for the account store, then connect Nuxt or another TypeScript client. Check the [release and upgrade guide](/upgrading) for compatible versions.
+
+## Server (Laravel Go)
+
+Follow the [Go setup guide](https://github.com/stsepelin/lukk-go#run-locally) to run the standalone development server from a checkout. For an embedded application, see [the Go module](https://github.com/stsepelin/lukk-go#install-v010). Configure your own signing and credential encryption keys, run the Go migrations and review [TLS termination](/deployment#hybrid-tls). The Composer steps below apply only to the PHP backend.
 
 ## Server (Laravel)
 

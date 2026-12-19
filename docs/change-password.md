@@ -66,7 +66,7 @@ It runs on the **same budget as [step-up confirmation](/confirmation)** — the 
 
 That's deliberate. Both endpoints verify the same secret, so giving each its own allowance would simply mean twice as many guesses at one password.
 
-A success also drops any [reset link](/password-reset) requested before it, so an older link can't undo the change.
+After changing the password, PHP asks the configured broker to invalidate any earlier [reset link](/password-reset). Cleanup is best effort. A storage failure can leave the record until expiry even when the change succeeds. Monitor cleanup failures and reconcile pending records. Lukk 0.8.0 also handles [cache brokers](/password-reset#cache-brokers) without a SQL table.
 
 The new hash is written with one conditional `UPDATE` — only over the password that was checked — so a [reset](/password-reset) that lands mid-request is never overwritten. Your user model's `updated` and `saved` events still fire, after the write; `saving` and `updating` don't, so use the [event](#the-event) below rather than those to react to a change.
 

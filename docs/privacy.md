@@ -1,6 +1,6 @@
 # Privacy and retention
 
-Use this checklist when deploying PHP or Go behind a Nuxt application. It covers the data handled by authentication. The controller determines the purposes, legal bases, recipients, retention periods and applicable rights for the entire service. See the [official GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng), especially Articles 5, 6, 12–20, 25 and 32–34.
+Use this checklist when deploying PHP or Go behind a Nuxt application. It covers the data handled by authentication. The controller determines the purposes, legal bases, recipients, retention periods and applicable rights for the entire service. See [EDPB guidance on individual rights](https://www.edpb.europa.eu/sme-data-protection-guide/respect-individuals-rights_en) and the [official GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng), especially Articles 5, 6, 12–20, 25 and 32–34.
 
 ## Minimize data at each boundary
 
@@ -11,6 +11,16 @@ Use this checklist when deploying PHP or Go behind a Nuxt application. It covers
 | Nuxt and Vue | Only serialize fields safe for the current browser. Review the user resource, SSR payload, error pages, client state, analytics and crash reporting. Never render user input as a Vue template. Avoid prerendering authenticated pages. |
 | Reverse proxy and CDN | Honor `Cache-Control: no-store` on sensitive responses. Preserve `Vary: Cookie` on personalized renders and bypass shared caches for authenticated routes. Never log cookies, bearer or confirmation headers, request bodies, reset links, verification signatures or full query strings. |
 | Listeners and processors | Restrict queue access, encrypt sensitive payloads and expire retries and failed jobs. Use an opaque work ID when a listener does not need the identifier. Avoid copying personal data into audit logs. |
+
+Check structured log context and exception serializers as well as messages. Database errors can carry password hashes in query bindings even when the displayed message is masked. Exercise failures with synthetic accounts. In lukk 0.8.0, monitor these fixed warnings.
+
+| Warning | Operator response |
+| --- | --- |
+| `lukk: login password upgrade failed.` | Check hash settings and write availability. The next valid sign-in retries the upgrade. |
+| `lukk: password changed but pending reset cleanup failed.` | The new password was stored. Check the broker and reconcile any older reset link. |
+| `lukk: failed to revoke an unclaimed session.` | The request was denied. Check the denylist and issuer’s token store for incomplete revocation. |
+
+Restrict access to historical logs, backups and APM traces, check retention and assess any past exposure under the incident process below. Keep notice delivery independent of the action being reported and [test retries after commit](/events#authenticator-events).
 
 Test the real CDN with two synthetic identities and a signed-out request. Check the delivered HTML, serialized payload, response headers, cache status and access logs. A local application test cannot verify the proxy’s configuration. See [Nuxt state serialization](https://nuxt.com/docs/4.x/api/composables/use-state), [Vue security](https://vuejs.org/guide/best-practices/security.html), [RFC 9111 §§4.1 and 5.2.2.5](https://www.rfc-editor.org/rfc/rfc9111.html) and [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
 
@@ -26,8 +36,9 @@ Test the real CDN with two synthetic identities and a signed-out request. Check 
 
 Set and document a purpose, owner, retention limit and deletion check for each store. Test the scheduler and verify actual deletion times. Expiry of a credential can precede physical removal of its records.
 
+- Review [Nuxt browser storage](/transport-modes#direct-mode). In lukk-nuxt 0.13.0, a direct-mode logout note can carry a session family ID for one minute. The shared sign-in timestamp in both modes has a 24-hour retention window. Actual cleanup depends on when the browser next runs the app and permits storage access. Avoid clearing the timestamp during a sign-out that could race a newer sign-in.
 - Run `lukk:prune` for the configured guards. Check password-broker cleanup, stale lockouts and orphaned credentials separately. PHP’s reset broker can retain an email address after a link expires.
 - Keep revocation and replay markers until the affected credentials can no longer be accepted. A cache flush or early eviction can undo a security decision. Separate these keys from disposable application caches.
 - Go tracks local issuance even after deletion so a locally issued token cannot become a trusted external token. The initiating guard erases its session history. Check sibling guards and external issuers individually.
-- Reconcile independent databases after a partial commit. Use idempotent downstream erasure jobs. Test a restore from backups with access restricted and reapply pending deletions and revocations before resuming service.
+- [Reconcile every participating store](/account-deletion#reconcile-partial-erasure) after a partial commit. Use idempotent downstream erasure jobs. Test a restore from backups with access restricted and reapply pending deletions and revocations before resuming service.
 - Have an incident process for credential exposure and personal data breaches. Contain access, assess risk, document decisions and check Articles 33 and 34 for notification duties. Where supervisory notification is required, the controller should notify without undue delay and, where feasible, within 72 hours of awareness.
