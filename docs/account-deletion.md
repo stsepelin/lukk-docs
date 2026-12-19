@@ -9,8 +9,7 @@ GET    /auth/account/export   guard auth metadata    → 200 JSON, no-store
 
 Both need [step-up confirmation](/confirmation), and a [pinned](/abilities#derived-vs-pinned-grants)
 token also needs the `lukk.account.delete` [ability](/abilities) — a derived grant (a human login) is
-never refused by that gate. Erasure is irreversible and the export discloses everything lukk holds
-about someone, so authentication alone must not be enough.
+never refused by that gate. Erasure is irreversible and the export discloses private authentication metadata for the selected guard.
 
 | Route | Middleware |
 |---|---|
@@ -34,8 +33,7 @@ routes, not these.
 > abilities existed; these routes have no pre-`0.6` behaviour to restore, so honouring it would grant
 > a narrow machine token an irreversible new power rather than give back an old one.
 
-`features.account_deletion` defaults to **on**. Erasure is a legal right, and a default of off means
-most installs quietly don't offer one. Turn it off where deletion belongs elsewhere:
+`features.account_deletion` defaults to **on**. If the application handles erasure through a separate process, disable these PHP routes in its configuration.
 
 ```php
 // config/lukk.php
@@ -44,13 +42,11 @@ most installs quietly don't offer one. Turn it off where deletion belongs elsewh
 
 ## What erasure actually does
 
-In this order, and the order is the substance:
+The PHP action follows these steps.
 
 1. **Reads the identifier**, while the user row is still whole.
 2. **Revokes tracked sessions on the initiating guard.** Check other guards and independent issuers separately. A verifier that only checks a signature cannot observe early revocation.
-3. **Erases lukk's artifacts and the user**, in one transaction (one per connection involved — see
-   below): refresh tokens, passkeys, lockout counters, a pending password-reset row, then the row
-   itself (which carries the two-factor material).
+3. **Removes the guard’s refresh tokens, passkeys, lockout counters and pending reset record**, then disposes of the user, including two-factor material. Each participating database connection has its own transaction.
 4. **Fires `AccountDeleted`** after the commit.
 
 > [!IMPORTANT]
@@ -63,9 +59,11 @@ In this order, and the order is the substance:
 
 Passkeys are erased through whatever [`PasskeyRepository`](/customization#available-contracts) is bound, and the export reads them the same way (lukk 0.7.0). Earlier releases checked for a table literally named `passkeys` first, so a store that isn't that table — Redis, another service, a renamed model — was skipped: erasure reported success while the passkeys survived, and the export omitted them. A replacement store must therefore answer an empty or not-yet-provisioned store with `0` and `[]` rather than throw.
 
-The pending password-reset row is deleted through the broker named by [`password_reset.broker`](/password-reset#setup) (or the default one) whenever that broker's table exists — whether or not `features.password_reset` is on, because the row holds the email address in plaintext and Laravel doesn't garbage-collect the table by default. The table is looked for on the broker's own connection, `auth.passwords.<broker>.connection` (lukk 0.7.0); earlier releases looked on the default connection, so a broker on another one kept the row after the account was gone. That key may name the connection with an enum, backed or pure, as Laravel's config allows; a pure enum stands for its case name (lukk 0.7.0 — before, an enum there threw before anything was erased).
+For a user implementing `CanResetPassword`, PHP asks the broker named by [`password_reset.broker`](/password-reset#setup) or the default broker to delete the pending reset, even when reset routes are disabled. The database driver checks for its configured table on the broker's own connection. Lukk 0.8.0 also handles [cache brokers](/password-reset#cache-brokers) without a SQL table. A database rollback cannot restore a deleted cache entry.
 
-Revocation runs before disposal. If disposal fails, the original sessions stay revoked, but the account can still exist and sign in again. Rollback protects writes on the same connection. Reconcile separate databases, external caches and downstream processors individually.
+**Go** also revokes the initiating guard's tracked sessions before disposal. If a caller owns an outer transaction, disposal waits for its commit. Check the [Go package’s transaction guidance](https://github.com/stsepelin/lukk-go#calling-the-package-directly) and monitor failures after commit. When disposal deletes a shared account, sibling sessions lose their owner and cannot authenticate against that account. Their history can remain until expiry and pruning. Go retains local issuance markers to prevent a local token from being treated as an external token.
+
+If disposal fails after committed revocation, the initiating guard's old sessions stay revoked. The account may still exist and be able to sign in again. Follow the [reconciliation procedure](#reconcile-partial-erasure) before marking the request complete.
 
 ## Erasing your own data
 
@@ -106,19 +104,7 @@ the identifier — keep it out of logs.
 > account and has to log in again.
 
 > [!NOTE]
-> **The all-or-nothing guarantee is per database connection.** SQL has no cross-connection
-> transaction without two-phase commit, so when the rows erasure writes live on more than one
-> connection, each gets its own transaction. lukk opens one on every connection it writes to — the
-> default one (passkeys, lockouts, your `AccountDeleting` listeners' default queries), the password
-> broker's, the refresh-token store's (a [`useRefreshTokenModel`](/customization#swapping-the-refresh-token-model)
-> model may have its own), and the user model's — nested, so a connection named twice is a savepoint
-> rather than a second transaction (lukk 0.7.0; earlier releases opened only the token store's, so with
-> that model elsewhere the passkey, lockout and reset-row deletes ran in autocommit, and a disposal that
-> threw kept the user and lost their credentials). So anything that *throws* during erasure rolls
-> them all back. What can't be covered is a failure during the commit itself, which
-> can leave the user erased and lukk's rows restored. That's the direction lukk prefers anyway (the
-> account is unreachable rather than half-erased and still usable), and `lukk:prune` sweeps what's
-> left, but it isn't all-or-nothing and this page won't claim it is.
+> **Transactions are local to each connection.** PHP nests transactions on the default database, the database broker's connection, the refresh-token store and the user model's connection. A failure during commit can leave one database changed while another rolls back. Check custom repositories, caches and downstream services independently. [Pruning](#reconcile-partial-erasure) covers only a subset of records.
 
 > [!CAUTION]
 > **Listen to `AccountDeleting` synchronously.** A `ShouldQueue` listener is pushed when the event is
@@ -177,10 +163,7 @@ The export also includes these fields.
 - `two_factor.pending` — a TOTP secret was enrolled and never confirmed.
 - `two_factor.recovery_codes_remaining` — how many unused recovery codes are left (`null` for a user model
   without `recoveryCodesRemaining()`). Never a code or its hash.
-- `password_reset` — `{ "requested_at": … }` for a pending reset row on the configured broker's table and
-  connection (`lukk.password_reset.broker`), or `null`. The row holds the address in plain text until the
-  broker prunes it; the token is never included. `ExportAccount` takes the broker name as a new trailing
-  optional constructor argument.
+- `password_reset` — `{ "requested_at": … }` for a pending reset row on the configured PHP database broker's connection and table. The row can retain a plaintext address after expiry. A missing row or table yields `null`. A cache broker also yields `null` because the broker exposes no request timestamp. Treat this as unavailable metadata and check the store separately.
 
 > [!WARNING]
 > **The export covers authentication metadata.** Review other records, recipients and retention periods when responding to an access request. Include relevant host and processor records through a separate authorized process.
@@ -193,21 +176,19 @@ The export also includes these fields.
 const { deleteAccount, exportAccount, busy } = useLukkAccount()
 ```
 
-Both route through the confirmation flow, so a missing step-up surfaces your confirmation UI and
-retries once. `deleteAccount()` clears local auth state on success — the server has already revoked
-every token, but `user` would otherwise describe an account that no longer exists. A **failed**
-erasure leaves that state alone.
+Both calls use the confirmation flow. When step-up is required the client presents the confirmation UI and retries once. On success, `deleteAccount()` clears local authentication state. If erasure fails, the client can still show the previous user even if the initiating guard has already revoked the session.
 
 ## What lukk does not do
 
-- **It doesn't cascade at the database level.** No foreign keys, no `ON DELETE CASCADE` — lukk can't
-  know your users table's name or key type. Erasure is application-level and works with soft deletes
-  and anonymization, which an FK cascade would not.
-- **It doesn't fully erase users deleted outside this route.** Delete a row directly and lukk's
-  artifacts survive: `lukk:prune` clears expired refresh tokens, spent lockout counters and
-  **orphaned passkeys**, but a live refresh token lives until `refresh_ttl`. If you delete users
-  elsewhere, call the `DeleteAccount` action, or hook your own model's `deleting` event.
-- **It doesn't retain an erasure record.** If you need to evidence that a request was honoured,
-  listen to `AccountDeleted` and write your own — lukk deliberately keeps nothing.
+- PHP has no foreign-key cascade to a host application's user table. Go's built-in schema cascades selected dependent rows and allows session families to lose their owner. Deleting a user row directly skips the package's cleanup and notification flow in either backend.
+- `lukk:prune` handles expired refresh records, eligible counters and orphaned passkeys. It leaves held locks in place and does not reconcile password brokers, independent issuers or application records.
+- The package does not produce a complete audit trail of a request across systems. Keep minimal, access-controlled evidence of completion under your [retention policy](/privacy).
+
+## Reconcile partial erasure
+
+1. Track a restricted request ID and the intended subject, guard, connection, broker and recipients before disposal. Avoid logging identifiers or credentials. If a commit fails, keep the request open even if the account row is gone.
+2. Check each participating store against that identity. Inspect session history, held locks, passkeys, reset records, caches, host data and downstream jobs. Verify ownership before retrying, especially if an address has been reused or a second guard has a different account with the same numeric ID.
+3. Retry only outstanding work with an idempotent job. Preserve revocation and replay markers until the associated credentials can no longer be accepted. Check sibling guards and external issuers separately.
+4. Record the outcome per store, including any justified retention and recipient notices. Test recovery with a failed commit and a restricted backup restore. Reapply pending deletions and revocations before resuming service. See [Privacy and retention](/privacy#respond-to-requests).
 
 Next: **[Multiple Guards](/multiple-guards)**

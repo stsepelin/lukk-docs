@@ -1,25 +1,26 @@
 # Account Lockout
 
-**NIST SP 800-63B-4 §3.2.2** (formerly SP 800-63B §5.2.2) requires a verifier to limit **consecutive** failed authentication attempts on a single account to no more than **100**. lukk's [rate limits](/configuration#rate-limits) don't satisfy that clause — they bound a *rate*, not a *run*, and they decay — so lukk ships a separate, **opt-in** persistent counter that does.
+lukk's [rate limits](/configuration#rate-limits) bound attempts within a window. The optional account lockout adds a persistent counter for consecutive failures. It defaults to off because someone who knows a user's address can deliberately exhaust the budget and deny them access.
 
-It is off by default, and that is a deliberate security trade-off rather than an oversight: a hard lockout is a **denial-of-service primitive**. Anyone who knows an address can burn its budget on purpose and lock the owner out. Turn it on when the protocol requirement outweighs that, and read [Bounding the denial](#bounding-the-denial) before you do.
+> [!IMPORTANT]
+> [NIST SP 800-63B-4 §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b.html#throttle) generally limits consecutive failures to **100 per authenticator on an account**. It requires disabling the affected authenticator at the limit and rebinding it before reuse. lukk counts failures by purpose and can release a counter while the same credential still works. **No `release_after` setting provides the full NIST recovery process.**
 
 This page is server-only — there is no client configuration. The client sees a `423`.
 
 ## Rate limit vs. lockout
 
-They solve different problems and lukk runs both:
+When lockout is enabled, lukk applies both controls.
 
 | | Rate limit (always on) | Lockout (opt-in) |
 |---|---|---|
-| Bounds | A **rate** — attempts per window | A **run** — consecutive failures, ever |
+| Bounds | A **rate** — attempts per window | Consecutive failures until a release or configured expiry |
 | Storage | Cache, decaying | `lukk_lockouts` table, persistent |
-| Cleared by | Time, or a success | A **success** only (or an explicit release) |
+| Cleared by | Time, or a success | A qualifying success, release or configured expiry |
 | Survives | Not a cache flush | A cache flush, a deploy, a restart |
 | Status | `429` | `423 Locked` |
-| Standard | Defense in depth | NIST SP 800-63B-4 §3.2.2 |
+| Recovery | Wait for the rate limit to expire | See [release paths](#releasing-a-lock) |
 
-The gap the lockout closes is concrete. lukk's IP-independent per-identifier cap (`account_max_attempts`) is 20 failures per 60 seconds — about **1,200 per hour**, indefinitely, because the window keeps resetting. A patient attacker never trips it and never runs out of guesses. A consecutive-failure cap does run out.
+The default IP-independent per-identifier budget (`account_max_attempts`) permits 20 failures per 60 seconds, about **1,200 per hour**. Persistent counters also record failures spread across multiple windows.
 
 ## Setup
 
@@ -54,20 +55,22 @@ Then enable the feature:
 
 `release_after` is the setting that decides what kind of feature this is, so choose it deliberately.
 
-**`release_after = 0`** is the strict §3.2.2 reading: a run broken only by a **success**. It is also the version an attacker can weaponize — lock an account and it stays locked until a human intervenes.
+**`release_after = 0`** disables timed release. A held lock stays until a [release path](#releasing-a-lock) clears it. PHP and Go both allow manual release with `lukk:release`. A manual release clears the counter and can restore use of the existing credential.
 
-**`release_after = 3600`** trades the strict reading for a decaying cap. 100 failures per hour is no longer "100 consecutive, ever" — but it *is* exactly **OWASP ASVS 4.0.3 V2.2.1** ("no more than 100 failed attempts per hour on a single account"), a bar this package does not otherwise clear. ASVS 5.0 drops the number: 6.1.1 and 6.3.1 ask for brute-force controls defined and configured as the application documents them — this setting, with the throttles, is that control. **Most deployments should prefer this.** It is a 12× improvement on the throttle alone and the lock lifts itself.
+**`release_after = 3600`** lets the lock expire an hour after it was set. This bounds the denial for a locked user and also lets another series of guesses start after expiry. Document the maximum attempts, release policy and recovery controls you choose ([OWASP ASVS 5.0](https://owasp.org/www-project-application-security-verification-standard/) §6.1.1 and §6.3.1).
 
 ```dotenv
 LUKK_LOCKOUT_MAX_ATTEMPTS=100
 LUKK_LOCKOUT_RELEASE_AFTER=3600
 ```
 
-If you do run with `0`, pair it with a listener on [`AccountLocked`](#events) so the account owner learns about it, and give your support team [`lukk:release`](#releasing-a-lock).
+Notify the owner through an [`AccountLocked` listener](#events) and limit support access to [`lukk:release`](#releasing-a-lock). Verify the requester before any manual recovery.
+
+For a deployment following §3.2.2, enforce a separate disabled state for every affected authenticator across all login and confirmation paths. Require verified recovery and rebinding before use. Test that expiry, a console release or success with another factor cannot reactivate a disabled credential. Keep an independent recovery route available to the legitimate owner.
 
 ## What's protected
 
-Three authenticators get their own independent counter, distinguished by a `purpose` column:
+The `purpose` column separates three counters. The same password is used for both login and confirmation.
 
 | Purpose | Subject | Counted failure |
 |---|---|---|
@@ -169,22 +172,22 @@ Both are dispatched on the **transition**, not on every attempt:
 
 Up to lukk 0.6 `AccountReleased` fired whenever a counter row was deleted, so every successful sign-in after a single typo told an audit log that a locked account had been unlocked. A rebound [`LockoutRepository`](#swapping-the-store) should follow the same rule: fire for a held lock only. `AccountLocked` can fire twice for one login failure — once for the identifier's fold, once for the account — when both reach the cap; only the `id:` subject names a user.
 
-Each carries `$purpose` (`login`, `two_factor` or `confirm`), `$subject`, and `$guard`. A locked-out user gets **no other signal** — they simply can't authenticate — so `AccountLocked` is where you send the "someone is trying to get into your account" mail, or a release link:
+Each carries `$purpose` (`login`, `two_factor` or `confirm`), `$subject` and `$guard`. Use `AccountLocked` to notify the owner through an established channel. Log only the purpose and guard.
 
 ```php
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Lukk\Events\AccountLocked;
 
 Event::listen(function (AccountLocked $event) {
     Log::warning('Account locked', [
         'purpose' => $event->purpose,
-        'subject' => $event->subject,
         'guard' => $event->guard,
     ]);
 });
 ```
 
-`$subject` is an identifier, not an `Authenticatable` — resolve it yourself if you need the user, and handle the case where it doesn't match one.
+Keep `$subject` out of logs. It can contain a user ID, a linkable digest or a legacy plaintext identifier. For login notices, resolve only the account's `id:` event, check the guard and handle a missing account.
 
 ## Swapping the store
 

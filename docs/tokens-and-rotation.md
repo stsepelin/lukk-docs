@@ -45,7 +45,7 @@ It's **stateless**: the guard verifies it by checking a signature and these clai
 
 ### Algorithm pinning
 
-On every request the signing algorithm is **pinned from config and never read from the token header**. This is the defense against the classic `alg` confusion attacks — an attacker can't downgrade to `alg=none`, and (under asymmetric keys) can't present an HS256 token signed with the public key as the HMAC secret. Alg mismatches are rejected outright. The JWS layer itself is delegated entirely to the audited `firebase/php-jwt`; lukk never hand-rolls encode/verify.
+Configuration determines which signing algorithm the verifier accepts. The JWT header's `alg` must match that algorithm and the selected key, as specified by [RFC 8725 §3.1](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.1). PHP and Go reject `alg=none` and an HMAC token presented to a verifier configured for asymmetric signing.
 
 ### Claim validation
 

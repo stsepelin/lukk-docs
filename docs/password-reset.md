@@ -12,7 +12,7 @@ lukk ships first-party password reset that fits the stateless-JWT model: a **res
 
 ### How it works
 
-Reset state is Laravel's own `password_reset_tokens` table, driven through the framework's **password broker** (`Password::broker()`). Your user model implements `Illuminate\Contracts\Auth\CanResetPassword` — the same contract Laravel's built-in reset already uses. lukk owns the **link target** and the **session revocation**, not the storage:
+PHP delegates reset storage to Laravel's **password broker** (`Password::broker()`). The default database broker uses the `password_reset_tokens` table. Your user model implements `Illuminate\Contracts\Auth\CanResetPassword` — the same contract Laravel's built-in reset already uses. lukk owns the **link target** and the **session revocation**, not the storage:
 
 1. The user submits their email to `POST /auth/forgot-password`. lukk asks the broker to mint a token and email a reset link — and **always** returns a generic `200`, whether or not the email is registered (no user enumeration).
 2. lukk points Laravel's `ResetPassword` notification at your SPA (`password_reset.frontend_url`), appending `?token=…&email=…` (or `&token=…` when the URL already has a query). **Set `frontend_url` whenever the feature is on**: unset, the email carries a bare `?token=…&email=…` with no host.
@@ -58,7 +58,13 @@ The token's **lifetime** and **per-email throttle** come from the broker, not lu
 ],
 ```
 
-No migration to publish — `password_reset_tokens` is a Laravel default.
+Laravel supplies the default database migration for `password_reset_tokens`.
+
+### Cache brokers
+
+With [Laravel's cache driver](https://laravel.com/php/docs/13.x/passwords#cache), isolate the broker's `store` from disposable application caches. Use distinct stores for independent account directories, because reset keys derive from the email address. A cache entry can exist without a database table.
+
+**lukk 0.8.0.** Password changes and account erasure ask the configured cache broker to delete the record even when no SQL reset table exists. Test both actions against each configured broker. After a password change, verify that the previous record is gone and that a fresh reset request works. Monitor cleanup failures and reconcile outstanding records. Cache deletion cannot be rolled back with a SQL transaction. The [account export](/account-deletion#the-export) returns `null` for cache-backed reset metadata.
 
 ### Endpoints
 

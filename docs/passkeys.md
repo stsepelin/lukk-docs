@@ -9,6 +9,8 @@ lukk supports passkeys (WebAuthn / FIDO2) for **passwordless, phishing-resistant
 
 ### Setup
 
+Have the host listen for [`PasskeyRegistered`](/events#authenticator-events) and notify the user through an independently established channel after commit. Verify delivery before enabling enrolment. lukk emits the event and leaves delivery to your application.
+
 Install the WebAuthn library (the default ceremony adapter wraps it), publish and run the migration, enable the feature, and set your relying-party configuration:
 
 ```bash

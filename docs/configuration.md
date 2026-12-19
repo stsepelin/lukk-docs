@@ -125,7 +125,7 @@ Each value has an env var: `LUKK_LOGIN_MAX_ATTEMPTS` / `LUKK_LOGIN_DECAY` / `LUK
 
 `login.*` and `two_factor.*` are read **per guard** from lukk 0.7.0, like `features.lockout` and the `lockout` block — an extra guard that tightened them in its [`lukk.guards`](/multiple-guards) block silently got the global values before. And a key missing from a degraded config (a `config:cache` taken before the key existed is never backfilled) falls back to the value `config/lukk.php` ships, never to a looser generic default: up to 0.6 a missing `confirm`, `email_verification` or `password_reset` limit fell back to 30 per minute, six times the shipped value.
 
-These bound a **rate**, not a run: the window keeps resetting, so `account_max_attempts` at 20/60s permits ~1,200 failures an hour indefinitely. The separate, opt-in [account lockout](/account-lockout) is what caps *consecutive* failures (NIST SP 800-63B-4 §3.2.2).
+These limits reset each window. With `account_max_attempts` at 20 per 60 seconds, the account budget permits about 1,200 failures per hour indefinitely. The opt-in [account lockout](/account-lockout) caps consecutive failures. Deployments following NIST SP 800-63B-4 §3.2.2 also need [authenticator disabling and rebinding](/account-lockout#bounding-the-denial).
 
 Each maps to a named limiter you can also override with your own `RateLimiter::for()`: `lukk-login` (the per-IP route cap, `ip_max_attempts`), `lukk-refresh`, `lukk-2fa`, `lukk-passkeys`, `lukk-confirm`, `lukk-email-verification`, `lukk-password-reset`, `lukk-register` and `lukk-claim`. An [extra guard](/multiple-guards) gets its own `lukk-{guard}-login`, `-refresh`, `-2fa`, `-confirm` and `-claim`, read from its own block. The per-identifier login buckets and the two-factor per-account count run inside the action and have no limiter name. All of them count in Laravel's rate-limiter store (`cache.limiter`, else your default cache), not in [`denylist_store`](#denylist).
 
@@ -253,7 +253,7 @@ Rotation, reuse detection and the denylist are not switches: they are the securi
 |---|---|---|
 | `logout_all` | `true` | Mount `DELETE /auth/sessions` ("log out everywhere"). Honoured from lukk 0.7.0, per guard; earlier releases ignored it. `false` makes the route a `404`. |
 | `two_factor` | `false` | Enable [two-factor authentication](/two-factor-authentication). Requires `pragmarx/google2fa`. Honoured per guard. Only `false`, `0` or `'0'` stops enrolled accounts from being challenged; an unset or blank value fails closed. |
-| `lockout` | `false` | Enable the [account lockout](/account-lockout) — the NIST SP 800-63B-4 §3.2.2 consecutive-failure cap. Requires the `lukk-lockout-migrations` migration. Honoured per guard from lukk 0.7.0. |
+| `lockout` | `false` | Enable [consecutive-failure counters](/account-lockout). Requires the `lukk-lockout-migrations` migration. Honoured per guard from lukk 0.7.0. |
 | `change_password` | **`true`** | Enable [change password](/change-password) (`POST /auth/password`). On by default — it needs no configuration. |
 | `account_deletion` | **`true`** | Mount [account erasure and export](/account-deletion) (`DELETE /auth/account`, `GET /auth/account/export`), both behind step-up. On by default: erasure is a legal right (GDPR Art. 17). Turn it off where deletion is handled elsewhere. |
 | `abilities` | `false` | Mark the [abilities](/abilities) feature as in use when grants come only from pinned sessions. Configuring `Lukk::abilitiesUsing()` turns it on by itself. |
@@ -407,15 +407,17 @@ The module also **warns** at build — without failing — when only one of `api
 
 ### `baseURL`
 
+**lukk-nuxt 0.13.0.** Module setup and Nitro startup reject credentials embedded in endpoint URLs. Check `baseURL`, `api.target`, `user.endpoint` and runtime overrides. Keep secrets in server-only configuration and omit them from URLs. [Public runtime configuration](https://nuxt.com/docs/4.x/guide/going-further/runtime-config) is visible to the browser. If a previous build exposed credentials, rotate them and invalidate affected artifacts.
+
 The fully-qualified URL of your lukk auth routes, including lukk's route prefix (`lukk.path`, default `auth`):
 
 ```ts
 baseURL: 'https://api.example.com/auth'
 ```
 
-In `bff` mode this is read **only on the server** and is never shipped to the browser. In `direct` mode it is part of the public runtime config, because the browser calls lukk directly — so it must be reachable from the browser and [CORS-configured on lukk](/transport-modes).
+In `bff` mode the module keeps this URL on the server. An explicit `runtimeConfig.public.lukk.baseURL` override still exposes it, so leave that public override unset. In `direct` mode it is part of the public runtime config, because the browser calls lukk directly — so it must be reachable from the browser and [CORS-configured on lukk](/transport-modes).
 
-**It is validated at build time.** A `baseURL` that isn't a valid absolute URL fails `nuxt build` with the offending value in the message (`nuxt prepare`, which a starter's `postinstall` runs before any secret exists, only logs the error), rather than building an app that answers `400` on every auth call. The check requires an `http://` or `https://` scheme — note that `localhost:3000/auth` is *parseable* (as a `localhost:` scheme) but is not a usable base, so it's rejected too.
+**It is validated at build time.** An invalid absolute `baseURL` fails `nuxt build`. Ordinary URL validation warnings during `nuxt prepare` do not defer the credential check. The check requires an `http://` or `https://` scheme — note that `localhost:3000/auth` is *parseable* (as a `localhost:` scheme) but is not a usable base, so it's rejected too.
 
 > [!WARNING]
 > The fault this catches is an **unset build-time environment variable**. A config like `` baseURL: `${process.env.API_URL}/auth` `` interpolates an undefined variable into the string `"undefined/auth"` — non-empty, so it used to build fine and then fail at runtime. Make sure the variable is present wherever you run `nuxt build`; a `nuxt prepare` without it (a CI postinstall step, say) logs the same error but carries on.

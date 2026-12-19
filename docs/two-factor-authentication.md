@@ -9,6 +9,8 @@ lukk ships optional, opt-in two-factor authentication (2FA) using time-based one
 
 ### Setup
 
+Have the host listen for [`TwoFactorAuthenticationConfirmed`](/events#authenticator-events) and notify the user through an independently established channel after commit. Verify delivery before enabling enrolment. lukk emits the event and leaves delivery to your application.
+
 Install the TOTP library, publish and run the migration (it adds columns to your `users` table), and enable the feature:
 
 ```bash

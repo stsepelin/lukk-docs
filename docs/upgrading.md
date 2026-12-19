@@ -1,27 +1,25 @@
 # Upgrading
 
-Both halves of lukk are pre-1.0 (`0.x`). Per [SemVer §4](https://semver.org/#spec-item-4), a
-**minor** bump (`0.x.0`) may carry a breaking change; a **patch** bump (`0.x.y`) never does. The
-1.0 releases will mark API/schema stability and end this cadence.
+Lukk has two backends and a TypeScript client. All are pre-1.0. A minor release can introduce breaking changes. Pin exact versions and read the upgrade notes before deploying.
 
-Each repo keeps a version-specific **`UPGRADE.md`** — the authoritative, "you may need to do
-something" subset of its changelog, organized highest-version-first with **High / Medium / Low**
-impact tags. Read it (and the changelog) before bumping:
+| Component | Release target | Upgrade notes |
+| --- | --- | --- |
+| Laravel PHP | `lukk/lukk` 0.8.0 from 0.7.x | [PHP upgrade guide](https://github.com/stsepelin/lukk/blob/main/UPGRADE.md#upgrading-to-080-from-07x) · [Changelog](https://github.com/stsepelin/lukk/blob/main/CHANGELOG.md) |
+| Laravel Go | `github.com/stsepelin/lukk-go` v0.1.0, first tag | [Existing Go installations](https://github.com/stsepelin/lukk-go#upgrading-an-existing-go-installation) · [Release notes](https://github.com/stsepelin/lukk-go/blob/main/CHANGELOG.md) |
+| TypeScript and Nuxt | `lukk-core` and `lukk-nuxt` 0.13.0 from 0.12.0 | [Client upgrade guide](https://github.com/stsepelin/lukk-js/blob/main/UPGRADE.md#upgrading-to-0130-from-0120) · [Core changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/core/CHANGELOG.md) · [Nuxt changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/nuxt/CHANGELOG.md) |
 
-- **lukk (Laravel package)** — [UPGRADE.md](https://github.com/stsepelin/lukk/blob/main/UPGRADE.md) · [CHANGELOG](https://github.com/stsepelin/lukk/blob/main/CHANGELOG.md)
-- **lukk-js (TypeScript / Nuxt client)** — [UPGRADE.md](https://github.com/stsepelin/lukk-js/blob/main/UPGRADE.md) · [`lukk-core` changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/core/CHANGELOG.md) · [`lukk-nuxt` changelog](https://github.com/stsepelin/lukk-js/blob/main/packages/nuxt/CHANGELOG.md)
+## Rollout order
 
-## Ground rules
+1. Confirm the target packages are available. Choose the backend that owns your accounts. PHP and Go have different database schemas. Back up the database, review the migrations and test restoration before upgrading. PHP migrations are publish-only.
+2. Upgrade the backend and its verifiers while retaining the existing signing algorithm and keys. Check sign-in, refresh, confirmation, revocation and password resets.
+3. Deploy matching versions of both JavaScript packages. Check proxy headers, SSR cache isolation and logout. Version 0.12.0 of the BFF cannot read split sessions.
+4. Schedule [ML-DSA activation](/security#ml-dsa) separately. Test the largest sealed session and step-up headers through every hop. Switching algorithms can invalidate outstanding tokens. Plan for reauthentication and test rollback before the cutover.
 
-- **Pin an exact version.** Don't float `^` on a `0.x` dependency you can't retest.
-- **Upgrade the server first.** lukk's HTTP contract is the source of truth; the client only
-  speaks it. When a server change needs a matching client change, its `UPGRADE.md` entry says so.
-- **Schema changes don't auto-apply.** lukk's migrations are [publish-only](/installation), so a new
-  column reaches your database only when you add it, and new features are config-gated. Changes to how
-  existing routes behave *do* apply on upgrade — the entries below say which, and what to check.
-- **Run your tests** after bumping, then read the entries at or below your target version.
+## Security changes {#security-changes-in-the-next-release}
 
-## Security changes in the next release
+- **PHP, medium impact for cache brokers and monitoring.** Password changes and account erasure now invalidate [cache-backed reset records](/password-reset#cache-brokers) without a SQL table. Check broker isolation. Failed login rehashes, password-change cleanup and unclaimed-session revocation now emit [fixed warnings](/privacy#minimize-data-at-each-boundary). Update alerts that matched exception text and check historical logs and APM access for sensitive query bindings.
+- **Standalone Go, high impact for new passwords.** Registration, password reset and change now require 15 characters after normalization. Existing logins still work. Update form validation and configure [`LUKK_PASSWORD_BLOCKLIST_FILE`](/security#password-policy) for your deployment.
+- **Nuxt, high impact for custom proxies.** Remove credentials from [endpoint URLs](/configuration#baseurl) before build and startup. Preserve origin and Fetch Metadata on [cookie-bearing requests](/transport-modes#bff-mode) or writes may receive `403`. Upgrade all readers before issuing [multi-cookie sessions](/transport-modes#sealed-session-size). Review [browser storage retention](/privacy#plan-retention-and-recovery) and the [24-hour limit on pending logouts](/authentication#logging-out-1).
 
 - **Password hashing.** Standalone Go now writes Argon2id for new credentials without an explicit cost or driver. Select `LUKK_PASSWORD_DRIVER=bcrypt` before upgrading if any consumer still requires bcrypt. See [credential storage and migration](/security#php-and-go-credential-storage).
 - **ML-DSA.** Signing is opt-in. Upgrade all readers and check the final header sizes before a [coordinated cutover](/security#ml-dsa).
@@ -32,7 +30,7 @@ impact tags. Read it (and the changelog) before bumping:
 - **PHP** checks the [shared cache](/configuration) when it is resolved. Refused revocation writes raise an exception. `AccountDeleted` waits for the enclosing transaction and is discarded on rollback.
 - **Nuxt** now varies session-bearing SSR responses on cookies and limits proxy and session-store diagnostics. Check CDN rules and any log parsers that used raw error text. Keep personalized routes out of shared caches.
 
-## Highest-impact change right now
+## Earlier upgrades for PHP 0.7.0 and JavaScript 0.12.0 {#highest-impact-change-right-now}
 
 > [!WARNING]
 > **lukk `0.7.0` reworks `POST /auth/logout`.** It is no longer behind `auth:{guard}`: a valid access
