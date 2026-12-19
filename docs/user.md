@@ -46,11 +46,13 @@ This emits `{ "data": { "id": …, "email_verified": …, "name": …, "roles": 
 > [!NOTE]
 > Keep this resource **lean**. In a BFF/SSR deployment the user object is serialized into the page's SSR payload (HTML), so only expose fields the UI needs — the endpoint, not the client, is where you prevent over-exposure (OWASP API3:2023).
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 ### The current user
 
-`useLukkAuth().user` is a reactive ref, populated from your [`user.endpoint`](/configuration#user-endpoint) config. lukk issues the token; your app owns the user, so lukk-js fetches it from your backend. In **direct** mode the access token is attached as a `Bearer`; in **bff** mode the browser has no token, so `user.endpoint` must be a same-origin path authenticated server-side (the [app-API proxy](/transport-modes) or your own route via `getLukkAccessToken(event)`):
+`useLukkAuth().user` is a reactive ref, populated from your [`user.endpoint`](./configuration#user-endpoint) config. lukk issues the token; your app owns the user, so lukk-js fetches it from your backend. In **direct** mode the access token is attached as a `Bearer`; in **bff** mode the browser has no token, so `user.endpoint` must be a same-origin path authenticated server-side (the [app-API proxy](./transport-modes) or your own route via `getLukkAccessToken(event)`):
 
 ```vue
 <template>
@@ -59,7 +61,7 @@ This emits `{ "data": { "id": …, "email_verified": …, "name": …, "roles": 
 </template>
 ```
 
-On a server-rendered page that the server didn't hydrate, a template reading `loggedIn` renders signed-out on the server and signed-in on the client once the restore finishes — a hydration mismatch. Wrap it in `<ClientOnly>` there, or see [Waiting for the session](/authentication#waiting-for-the-session-ready).
+On a server-rendered page that the server didn't hydrate, a template reading `loggedIn` renders signed-out on the server and signed-in on the client once the restore finishes — a hydration mismatch. Wrap it in `<ClientOnly>` there, or see [Waiting for the session](./authentication#waiting-for-the-session-ready).
 
 `user` is typed as `LukkUser`, which declares only what lukk knows about. Augment it with your own fields so `user.value?.email` type-checks:
 
@@ -79,17 +81,17 @@ Call `fetchUser()` to reload it (e.g. after a profile update). With no `user.end
 user: { endpoint: '/api/me', key: 'data' } // `key: 'data'` is the default; `endpoint` has none ('') — set it
 ```
 
-lukk **auto-unwraps a Laravel API-Resource wrapper**: a clean `{ "data": {...} }` (with no `meta`/`links`/`errors` envelope) becomes the user object — so a `UserResource` "just works". A `{ "data": null }` response is treated as logged-out.
+lukk **unwraps a single data property**: a clean `{ "data": {...} }` (with no `meta`/`links`/`errors` envelope) becomes the user object. A `{ "data": null }` response is treated as logged-out.
 
 - `key: 'data'` (default) — unwrap the `data` wrapper.
 - `key: 'user'` (or any string) — unwrap a different wrapper key.
 - `key: false` — disable unwrapping; store the response verbatim.
 
-Prefer keeping the resource **flat and lean** (it ships in the SSR HTML): `JsonResource::withoutWrapping()` / `$wrap = null`, or extend `Lukk\Http\Resources\UserResource`. If you're `loggedIn` but `user` fields are `undefined`, lukk logs a dev warning pointing here.
+Keep the user response **flat and lean** because it ships in the SSR HTML. If you're `loggedIn` but `user` fields are `undefined`, lukk logs a dev warning pointing here.
 
 ### Typing the user (`LukkUser`)
 
-`useLukkAuth().user` is typed `LukkUser | null`. lukk pre-declares only what it reads, all optional: `id`, `email_verified_at` / `email_verified` (the verified state), and `abilities` / `token_pinned` (what [`UserResource`](#userresource-optional) publishes for [abilities](/abilities)). Augment the interface with your own fields:
+`useLukkAuth().user` is typed `LukkUser | null`. lukk pre-declares only what it reads, all optional: `id`, `email_verified_at` / `email_verified` (the verified state), and `abilities` / `token_pinned` (what the [user endpoint](./configuration#user-endpoint) publishes for [abilities](./abilities)). Augment the interface with your own fields:
 
 ```ts
 declare module 'lukk-core' {
@@ -102,6 +104,8 @@ declare module 'lukk-core' {
 
 ### Verified state
 
-The client derives `verified` from the user object — reading `email_verified_at` (or a boolean `email_verified`) off the fetched resource. That's why your endpoint must include it. The verified state drives the [`lukk-verified` middleware](/authentication#route-middleware) and the [email-verification flow](/email-verification).
+The client derives `verified` from the user object — reading `email_verified_at` (or a boolean `email_verified`) off the fetched resource. That's why your endpoint must include it. The verified state drives the [`lukk-verified` middleware](./authentication#route-middleware) and the [email-verification flow](./email-verification).
 
-Next: **[Two-Factor Authentication](/two-factor-authentication)**.
+Next: **[Two-Factor Authentication](./two-factor-authentication)**.
+
+<!-- #endregion client -->

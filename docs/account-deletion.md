@@ -61,7 +61,7 @@ Passkeys are erased through whatever [`PasskeyRepository`](/customization#availa
 
 For a user implementing `CanResetPassword`, PHP asks the broker named by [`password_reset.broker`](/password-reset#setup) or the default broker to delete the pending reset, even when reset routes are disabled. The database driver checks for its configured table on the broker's own connection. Lukk 0.8.0 also handles [cache brokers](/password-reset#cache-brokers) without a SQL table. A database rollback cannot restore a deleted cache entry.
 
-**Go** also revokes the initiating guard's tracked sessions before disposal. If a caller owns an outer transaction, disposal waits for its commit. Check the [Go package’s transaction guidance](https://github.com/stsepelin/lukk-go#calling-the-package-directly) and monitor failures after commit. When disposal deletes a shared account, sibling sessions lose their owner and cannot authenticate against that account. Their history can remain until expiry and pruning. Go retains local issuance markers to prevent a local token from being treated as an external token.
+**Go** also revokes the initiating guard's tracked sessions before disposal. If a caller owns an outer transaction, disposal waits for its commit. Check the [Go package’s transaction guidance](https://github.com/stsepelin/lukk-go/blob/main/GUIDE.md#calling-the-package-directly) and monitor failures after commit. When disposal deletes a shared account, sibling sessions lose their owner and cannot authenticate against that account. Their history can remain until expiry and pruning. Go retains local issuance markers to prevent a local token from being treated as an external token.
 
 If disposal fails after committed revocation, the initiating guard's old sessions stay revoked. The account may still exist and be able to sign in again. Follow the [reconciliation procedure](#reconcile-partial-erasure) before marking the request complete.
 
@@ -170,6 +170,8 @@ The export also includes these fields.
 
 **Credential material stays out of the export.** The response describes the enrolled factors without returning TOTP seeds, recovery codes or token hashes. Keep exported metadata private too. Session IDs, device labels and timestamps can identify or track an account.
 
+<!-- #region client -->
+
 ## On the client
 
 ```ts
@@ -177,6 +179,8 @@ const { deleteAccount, exportAccount, busy } = useLukkAccount()
 ```
 
 Both calls use the confirmation flow. When step-up is required the client presents the confirmation UI and retries once. On success, `deleteAccount()` clears local authentication state. If erasure fails, the client can still show the previous user even if the initiating guard has already revoked the session.
+
+<!-- #endregion client -->
 
 ## What lukk does not do
 

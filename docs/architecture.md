@@ -41,7 +41,7 @@ The default implementations bound to each contract live under `Tokens/`, `Refres
 
 ## Server (Laravel Go)
 
-The [Go module](https://github.com/stsepelin/lukk-go) serves the same clients. The root package exposes actions and repository contracts. `auth.Via` runs the request guard, and a verified principal carries request identity and grants. Account models live under `models/`, schema changes under `database/migrations/` and the loopback development executable under `cmd/lukk/`. A custom repository must use the supplied context so the selected guard, connection and transaction stay together. The caller that owns the transaction commits or rolls it back.
+The [Go module](/go/architecture) serves the same clients. The root package exposes actions and repository contracts. `auth.Via` runs the request guard, and a verified principal carries request identity and grants. Account models live under `models/`, schema changes under `database/migrations/` and the loopback development executable under `cmd/lukk/`. A custom repository must use the supplied context so the selected guard, connection and transaction stay together. The caller that owns the transaction commits or rolls it back.
 
 ## Client (Nuxt)
 

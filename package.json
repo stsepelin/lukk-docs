@@ -2,11 +2,11 @@
   "name": "lukk-docs",
   "version": "0.0.0",
   "private": true,
-  "description": "Unified documentation for lukk (Laravel) and lukk-js (TypeScript / Nuxt).",
+  "description": "Documentation for Laravel PHP, Laravel Go and the shared TypeScript and Nuxt clients.",
   "type": "module",
   "scripts": {
     "docs:dev": "vitepress dev docs",
-    "docs:build": "vitepress build docs",
+    "docs:build": "vitepress build docs && node scripts/check-docs.mjs",
     "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {

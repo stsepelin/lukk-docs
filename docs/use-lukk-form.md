@@ -1,6 +1,6 @@
 # useLukkForm
 
-Most of what a Laravel app does is submit a form and show the validation errors it gets back. `useLukkForm` is the client for exactly that: hold the fields, submit them to your API, and bind a Laravel `422` bag onto per-field errors — over [`useLukkFetch`](/use-lukk-fetch), so it is authenticated, SSR-correct, and identical in either [transport mode](/transport-modes). It is modelled closely on Inertia's `useForm`, so it should feel familiar.
+Most of what a Laravel app does is submit a form and show the validation errors it gets back. `useLukkForm` is the client for exactly that: hold the fields, submit them to your API, and bind a Laravel `422` bag onto per-field errors — over [`useLukkFetch`](./use-lukk-fetch), so it is authenticated, SSR-correct, and identical in either [transport mode](./transport-modes). It is modelled closely on Inertia's `useForm`, so it should feel familiar.
 
 ## `useLukkForm`
 
@@ -11,9 +11,9 @@ const form = useLukkForm(initialData, options?)
 `useLukkForm` returns a single reactive object. The **fields live under `form.data`** (not spread onto the form itself), so a field may safely be named `errors`, `processing`, or `submit`. Every `useLukkForm()` call is an independent form.
 
 > [!IMPORTANT]
-> **URLs resolve against your app's API base**, not lukk's auth base — `api.target` in `direct` mode, the [proxy mount](/transport-modes#bff-mode) in `bff` mode. `form.post('/register')` reaches **your** `/register`, not lukk's `POST /auth/register`.
+> **URLs resolve against your app's API base**, not lukk's auth base — `api.target` in `direct` mode, the [proxy mount](./transport-modes#bff-mode) in `bff` mode. `form.post('/register')` reaches **your** `/register`, not lukk's `POST /auth/register`.
 >
-> That's the intended split: `useLukkForm` and [`useLukkFetch`](/use-lukk-fetch) are for endpoints you own; lukk's own auth endpoints are reached through the composables ([`useLukkAuth`](/authentication#uselukkauth), [`useLukkChangePassword`](/change-password), and friends), which hold the right base. To show a lukk `422` on your fields, catch the `LukkError` and read its `errors` bag — see [Change Password](/change-password#showing-validation-errors) for the pattern.
+> That's the intended split: `useLukkForm` and [`useLukkFetch`](./use-lukk-fetch) are for endpoints you own; lukk's own auth endpoints are reached through the composables ([`useLukkAuth`](./authentication#uselukkauth), [`useLukkChangePassword`](./change-password), and friends), which hold the right base. To show a lukk `422` on your fields, catch the `LukkError` and read its `errors` bag — see [Change Password](./change-password#showing-validation-errors) for the pattern.
 
 ```ts
 const form = useLukkForm({ email: '', password: '' })
@@ -122,7 +122,7 @@ form.submit('post', '/register')    // the generic form
 
 For every verb except `get`, `form.data` is sent as the **request body**; `get` sends the (flat) fields as the **query string**.
 
-Each call **returns a promise of the parsed response body**, and on an HTTP error **rejects with a typed [`LukkError`](/lukk-core#errors)** (`{ status, message, errors?, reason?, retryAfter? }`) — so you can `await` the result, or `try/catch` and branch on `status`. Two rejections are not `LukkError`s: a [cancelled](#cancelling-a-submit) submit rejects with the `AbortError` itself, and a network failure with ofetch's `FetchError`.
+Each call **returns a promise of the parsed response body**, and on an HTTP error **rejects with a typed [`LukkError`](./lukk-core#errors)** (`{ status, message, errors?, reason?, retryAfter? }`) — so you can `await` the result, or `try/catch` and branch on `status`. Two rejections are not `LukkError`s: a [cancelled](#cancelling-a-submit) submit rejects with the `AbortError` itself, and a network failure with ofetch's `FetchError`.
 
 ```ts
 const user = await form.post<User>('/register') // typed via the generic
@@ -135,7 +135,7 @@ catch (e) {
 }
 ```
 
-The last argument accepts per-submit **[`ofetch` options](/use-lukk-fetch)** (headers, `signal`, …) alongside the lifecycle hooks below:
+The last argument accepts per-submit **[`ofetch` options](./use-lukk-fetch)** (headers, `signal`, …) alongside the lifecycle hooks below:
 
 ```ts
 form.post('/posts', { headers: { 'X-Idempotency-Key': key } })
@@ -220,7 +220,7 @@ await form.post('/password') // YOUR route — not lukk's POST /auth/password
 
 ## File Uploads
 
-Put a `File` or `Blob` anywhere in `form.data` and the submit is **automatically sent as `multipart/form-data`** — nested keys are flattened Laravel-style (`avatar`, `tags[0]`, `meta[views]`), booleans become `'1'`/`'0'`, and `Date`s become ISO strings. The [BFF proxy streams the upload](/transport-modes#bff-mode).
+Put a `File` or `Blob` anywhere in `form.data` and the submit is **automatically sent as `multipart/form-data`** — nested keys are flattened Laravel-style (`avatar`, `tags[0]`, `meta[views]`), booleans become `'1'`/`'0'`, and `Date`s become ISO strings. The [BFF proxy streams the upload](./transport-modes#bff-mode).
 
 ```vue
 <script setup lang="ts">
@@ -269,12 +269,12 @@ If you pass your own `signal` in the submit options, that wins and `cancel()` is
 
 ## Notes & Caveats
 
-- **Transport-agnostic.** `useLukkForm` works identically in **BFF** and **direct** mode, and in an `useAsyncData`/SSR context, because it submits through [`useLukkFetch`](/use-lukk-fetch) — which forwards the session on SSR and injects the bearer as the mode requires.
+- **Transport-agnostic.** `useLukkForm` works identically in **BFF** and **direct** mode, and in an `useAsyncData`/SSR context, because it submits through [`useLukkFetch`](./use-lukk-fetch) — which forwards the session on SSR and injects the bearer as the mode requires.
 - **Field values must be plain.** Use strings, numbers, booleans, arrays, plain objects, `Date`, `File`/`Blob`. Don't pass functions, class instances, or reactive proxies as fields — `reset`/`isDirty` clone and compare them structurally.
 - **`get` flattens only top-level fields** into the query string. Nested objects don't round-trip as query parameters.
 - **Chaining.** `setError`, `clearErrors`, `reset`, `resetAndClearErrors`, `defaults`, and `transform` all return the form, so they compose: `form.reset().clearErrors()`.
 
 > [!NOTE]
-> A custom `/register` (or bespoke login) route lives on the Laravel side. To hand back a lukk session after your own registration flow, issue tokens with [`startSession()`](/authentication#starting-sessions-manually); to accept a different credential field or add checks at login, use [custom login logic](/customization#custom-login-logic).
+> A custom `/register` (or bespoke login) route lives on the Laravel side. To hand back a lukk session after your own registration flow, [start a session on the server](./authentication#starting-sessions-manually); to accept a different credential field or add checks at login, use [custom login logic](./customization#custom-login-logic).
 
-Next: **[Using lukk-core](/lukk-core)**.
+Next: **[Using lukk-core](./lukk-core)**.

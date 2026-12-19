@@ -150,6 +150,8 @@ $this->app->bind(\Lukk\Contracts\RegisterResponse::class, MyRegisterResponse::cl
 - **Auto-login trusts an unverified identity.** With `registration.login` on (default) and email verification off, a successful register issues a **session for an unverified email/identifier** — enabling account squatting (registering someone else's address first). If any authorization keys off the identifier, enable [email verification](/email-verification) with `block_unverified_login` so the session is withheld until the address is proven.
 - **No bypass**: registration runs the **same** 2FA and unverified-email checks as login before issuing a session — a new user can't skip a 2FA challenge or the `block_unverified_login` gate.
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 The client exposes a `register()` that mints a session, parallel to `login()` — same transport (BFF or direct), same outcomes (token pair, 2FA challenge, or verify-first), so your sign-up form is as simple as your login form.
@@ -181,7 +183,7 @@ async function submit() {
     await navigateTo('/dashboard') // signed in
   }
   catch (e) {
-    // 422: Laravel's bag, keyed by field (`email` for a taken address, `password` for a rule failure).
+    // 422: validation errors, keyed by field (`email` for a taken address, `password` for a rule failure).
     errors.value = (e as LukkError).errors ?? {}
   }
 }
@@ -189,8 +191,10 @@ async function submit() {
 
 `register()` resolves to a `RegisterResult | BffSignInResult`: in BFF mode a session comes back as the proxy's `{ ok: true, expires_in }` rather than a token pair, so narrow with `in` (as above) rather than reading `access_token`. `lukk-core` also exports `isRegistrationPending()` and `isTwoFactorChallenge()` for code that holds a plain `RegisterResult` (a `lukk-core` client of your own).
 
-Because a successful register returns the same token pair as login, the session is established for you — no separate login call. When no session is issued (`registration.login` off, or `block_unverified_login` withholding it from an unverified `MustVerifyEmail` user), `register()` resolves to `{ registered: true, requires_verification }` and loads no user; route on `requires_verification` to a "check your inbox" page or to your login page, and pair it with [`useLukkEmailVerification`](/email-verification) to resend the link.
+Because a successful register returns the same token pair as login, the session is established for you — no separate login call. When no session is issued (automatic login is disabled or verification is required), `register()` resolves to `{ registered: true, requires_verification }` and loads no user; route on `requires_verification` to a "check your inbox" page or to your login page, and pair it with [`useLukkEmailVerification`](./email-verification) to resend the link.
 
-[`useLukkForm`](/use-lukk-form) can't post here: it resolves URLs against your **app's** API base, not lukk's auth base, so `form.post('/register')` would reach your own route. Bind the `LukkError.errors` bag that `register()` rejects with, as above.
+[`useLukkForm`](./use-lukk-form) can't post here: it resolves URLs against your **app's** API base, not lukk's auth base, so `form.post('/register')` would reach your own route. Bind the `LukkError.errors` bag that `register()` rejects with, as above.
 
-Next: **[The User](/user)**
+Next: **[The User](./user)**
+
+<!-- #endregion client -->

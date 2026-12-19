@@ -367,6 +367,8 @@ Used only when the matching feature is on; each page has the details.
 | `lukk:prune` | Deletes expired refresh tokens, spent lockout counters and orphaned passkeys; scheduled daily — see [Deployment](/deployment#pruning-expired-tokens). |
 | `lukk:release` | Lifts an [account lockout](/account-lockout#releasing-a-lock) (`--purpose=`, `--guard=`). |
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 Everything is configured under the `lukk` key in `nuxt.config.ts`:
@@ -374,13 +376,13 @@ Everything is configured under the `lukk` key in `nuxt.config.ts`:
 | Option | Type | Default | Purpose |
 |---|---|---|---|
 | `baseURL` | `string` | `''` | Your lukk auth URL, including the route prefix. |
-| `mode` | `'bff' \| 'direct'` | `'bff'` | Transport mode — see [Transport Modes](/transport-modes). |
+| `mode` | `'bff' \| 'direct'` | `'bff'` | Transport mode — see [Transport Modes](./transport-modes). |
 | `ssrHydrate` | `bool` | `true` | BFF-only — hydrate `user`/`loggedIn` during SSR (no flash). |
 | `user.endpoint` | `string` | `''` | Your app's authenticated user route (per-mode). |
-| `user.key` | `string \| false` | `'data'` | The wrapper key to unwrap from the user response — see [The User](/user). |
+| `user.key` | `string \| false` | `'data'` | The wrapper key to unwrap from the user response — see [The User](./user). |
 | `api.path` / `api.target` / `api.forceJson` / `api.forwardSetCookie` | `string` / `string` / `bool` / `string[]` | `''` / `''` / `true` / `[]` | BFF-only app-API proxy. |
 | `session.password` | `string` | env | BFF sealed-session secret (≥ 32 chars). |
-| `session.cookieSecure` | `bool` | auto | BFF session cookie `Secure`/`__Host-` — see [Local Development](/local-development). |
+| `session.cookieSecure` | `bool` | auto | BFF session cookie `Secure`/`__Host-` — see [Local Development](./local-development). |
 | `session.name` | `string` | — | BFF session-cookie namespace, so co-hosted apps don't collide. |
 | `session.sharedStore` | `string` | — | BFF: a Nitro storage mount every instance shares, for the record of replaced sessions. |
 | `session.maxAge` | `number` (seconds) | `2592000` (30 days) | BFF: the lifetime stamped into every seal — a positive whole number, or the build fails. |
@@ -409,13 +411,13 @@ The module also **warns** at build — without failing — when only one of `api
 
 **lukk-nuxt 0.13.0.** Module setup and Nitro startup reject credentials embedded in endpoint URLs. Check `baseURL`, `api.target`, `user.endpoint` and runtime overrides. Keep secrets in server-only configuration and omit them from URLs. [Public runtime configuration](https://nuxt.com/docs/4.x/guide/going-further/runtime-config) is visible to the browser. If a previous build exposed credentials, rotate them and invalidate affected artifacts.
 
-The fully-qualified URL of your lukk auth routes, including lukk's route prefix (`lukk.path`, default `auth`):
+The fully-qualified URL of your lukk auth routes, including lukk's route prefix (default `auth`):
 
 ```ts
 baseURL: 'https://api.example.com/auth'
 ```
 
-In `bff` mode the module keeps this URL on the server. An explicit `runtimeConfig.public.lukk.baseURL` override still exposes it, so leave that public override unset. In `direct` mode it is part of the public runtime config, because the browser calls lukk directly — so it must be reachable from the browser and [CORS-configured on lukk](/transport-modes).
+In `bff` mode the module keeps this URL on the server. An explicit `runtimeConfig.public.lukk.baseURL` override still exposes it, so leave that public override unset. In `direct` mode it is part of the public runtime config, because the browser calls lukk directly — so it must be reachable from the browser and [CORS-configured on lukk](./transport-modes).
 
 **It is validated at build time.** An invalid absolute `baseURL` fails `nuxt build`. Ordinary URL validation warnings during `nuxt prepare` do not defer the credential check. The check requires an `http://` or `https://` scheme — note that `localhost:3000/auth` is *parseable* (as a `localhost:` scheme) but is not a usable base, so it's rejected too.
 
@@ -437,7 +439,7 @@ There is also a build-time **warning** (not an error, because only you can tell 
 > [!TIP]
 > If you **build once and deploy to many environments**, don't bake a template string into `baseURL`. Leave it empty (that only warns) and supply the override for your mode at runtime: `NUXT_LUKK_BASE_URL` in `bff` mode, or `NUXT_PUBLIC_LUKK_BASE_URL` in `direct` mode — the browser reads the *public* copy, so the private one alone would leave it empty. See [environment variables](#overriding-with-environment-variables).
 >
-> One caveat in `direct` mode: the [`useLukkFetch()`](/use-lukk-fetch) app-API base is derived at **build** time, so a runtime `baseURL` override doesn't feed it. Set [`api.target`](#api-bff-app-api-proxy) explicitly if you use it.
+> One caveat in `direct` mode: the [`useLukkFetch()`](./use-lukk-fetch) app-API base is derived at **build** time, so a runtime `baseURL` override doesn't feed it. Set [`api.target`](#api-bff-app-api-proxy) explicitly if you use it.
 
 ### `mode`
 
@@ -448,7 +450,7 @@ mode: 'bff' // or 'direct'
 - **`bff`** (default) — a Nitro proxy holds tokens server-side; the browser never sees one.
 - **`direct`** — the client calls lukk directly; the access token lives in memory.
 
-This is the single switch that changes the transport. Your component code does not change. Read [Transport Modes](/transport-modes) before choosing, and pair it with lukk's [output mode](#output-mode) on the server (`direct` ↔ cookie mode, `bff` ↔ body mode).
+This is the single switch that changes the transport. Your component code does not change. Read [Transport Modes](./transport-modes) before choosing, and pair it with lukk's [output mode](#output-mode) on the server (`direct` ↔ cookie mode, `bff` ↔ body mode).
 
 ### `ssrHydrate`
 
@@ -456,7 +458,7 @@ This is the single switch that changes the transport. Your component code does n
 ssrHydrate: true // default; BFF only
 ```
 
-In BFF mode the server reads the sealed session and seeds `useLukkAuth().user` / `loggedIn` **during server rendering**, so authenticated pages render logged-in on the first paint — no logged-out→logged-in flash and no `<ClientOnly>`. Only the app `user` resource enters the SSR payload (never a token), and a hydrated render is marked `Cache-Control: no-store`. See [Transport Modes](/transport-modes) for the full rationale.
+In BFF mode the server reads the sealed session and seeds `useLukkAuth().user` / `loggedIn` **during server rendering**, so authenticated pages render logged-in on the first paint — no logged-out→logged-in flash and no `<ClientOnly>`. Only the app `user` resource enters the SSR payload (never a token), and a hydrated render is marked `Cache-Control: no-store`. See [Transport Modes](./transport-modes) for the full rationale.
 
 Set `false` to have the client resolve the user instead. The server still renews an aged-out session once before the render — so the render's own app-API requests carry a live token, and a render never rotates the session mid-page — without loading the user, and still marks a render carrying a session `no-store`. A page load after the access token aged out then rotates twice (the server's renewal, then the client's restore), and both count against lukk's [refresh throttle](#rate-limits). No effect in `direct` mode (there's no server-side session to read).
 
@@ -464,7 +466,7 @@ Set `false` to have the client resolve the user instead. The server still renews
 > Enabling this (the default) means SSR `user` is now populated in BFF mode where it was previously `null` until client hydration. Review any page that assumed the server always renders anonymous.
 
 > [!NOTE]
-> **Not on a route behind a `swr`/`isr`/`cache` rule.** Nitro hands a cached handler a request cloned with only the rule's `varies` headers, so with the default `varies` that render never sees the session cookie: the HTML is anonymous, and the client restores after hydration. It also means `ssrHydrate` has no effect on those routes. Add the cookie to the rule (`cache: { varies: ['cookie'] }`) if you need the user in the cached HTML — the whole `Cookie` header then joins the cache key, so entries fragment per browser rather than per session, and a per-user render is held in the server-side cache for the rule's window. See [Transport Modes → SSR hydration](/transport-modes#ssr-hydration).
+> **Not on a route behind a `swr`/`isr`/`cache` rule.** Nitro hands a cached handler a request cloned with only the rule's `varies` headers, so with the default `varies` that render never sees the session cookie: the HTML is anonymous, and the client restores after hydration. It also means `ssrHydrate` has no effect on those routes. Add the cookie to the rule (`cache: { varies: ['cookie'] }`) if you need the user in the cached HTML — the whole `Cookie` header then joins the cache key, so entries fragment per browser rather than per session, and a per-user render is held in the server-side cache for the rule's window. See [Transport Modes → SSR hydration](./transport-modes#ssr-hydration).
 
 ### `user.endpoint`
 
@@ -477,7 +479,9 @@ A route on **your** backend that returns the authenticated user, used to populat
 - **`direct`** — a path or absolute URL; the access token is attached as a `Bearer` header.
 - **`bff`** — the browser has no token, so this **must be a same-origin path authenticated server-side**: a path under the [`api`](#api-bff-app-api-proxy) proxy (e.g. `/api/me`), or your own route using `getLukkAccessToken(event)`. No header is attached client-side. Write it without the app's base: it resolves under [`app.baseURL`](https://nuxt.com/docs/api/nuxt-config#baseurl), like the proxy mount it points at (lukk-nuxt 0.12.0 — earlier, an app served under `/admin/` fetched its user from the origin root). If you worked around that with a base-prefixed relative endpoint, drop the prefix: under `app.baseURL: '/admin/'`, `'/admin/api/me'` now resolves to `/admin/admin/api/me`, which `404`s and leaves everyone signed out on load — write `'/api/me'`. An absolute endpoint keeps working.
 
-Response shaping (`user.key`), typing (`LukkUser`), and the verified state are covered on [The User](/user).
+Response shaping (`user.key`), typing (`LukkUser`), and the verified state are covered on [The User](./user).
+
+<!-- #endregion client -->
 
 ### `api` (BFF app-API proxy)
 
@@ -489,7 +493,7 @@ BFF-only and opt-in. Forwards `${path}/**` to the **fixed** `target` (your Larav
 
 - **Step-up tokens are injected server-side.** A route behind lukk's `lukk.confirm` middleware works through this proxy once the user has [confirmed](/confirmation): the token comes from the sealed session, and one sent by the browser is discarded. Rename it with `confirmationHeader` and both proxies follow — the value must be a valid HTTP header name or the build fails.
 - **`target`** is validated at build time exactly like [`baseURL`](#baseurl) — it must be an absolute `http(s)` URL when the proxy is registered. (In `direct` mode `target` isn't proxied but still becomes the app-API base for [`useLukkFetch()`](/use-lukk-fetch), so it's validated there too, where a same-origin `/api` is legitimate. There it is used as written — a relative `/api` is an API served beside the app on the same origin, not a route under its `app.baseURL`, so from lukk-nuxt 0.12.0 it is no longer prefixed with the base.)
-- **`forceJson`** (default `true`) sets `Accept: application/json` on forwarded requests so a JSON API renders clean `401`/`422` JSON for unauthenticated/validation errors — instead of Laravel's default guest-redirect, which 500s behind a proxy. Set `false` to forward the browser's `Accept` instead — only if a route under `path` legitimately serves a non-JSON response.
+- **`forceJson`** (default `true`) sets `Accept: application/json` on forwarded requests so a JSON API renders clean `401`/`422` JSON for unauthenticated/validation errors — instead of Laravel's default guest-redirect, which 500s behind a proxy. Set `false` to forward the browser's `Accept` instead — only if a route under `path` legitimately serves a non-JSON response. If the application has no named login route, configure `redirectGuestsTo(fn () => null)` or set the JSON header before authentication. `shouldRenderJsonWhen` runs too late to prevent the middleware resolving the missing route.
 - **lukk's own routes are refused.** In the usual layout `api.target` is your Laravel app and `baseURL` is the same app under `/auth`, so `/api/auth/login` would have proxied a sign-in and streamed its `{ access_token, refresh_token }` to the browser — exactly what BFF mode exists to prevent. From lukk-nuxt 0.12.0 a request whose upstream URL falls under lukk's base path answers **`404`**, decided on the URL the way Laravel's router reads it (dot segments collapsed, trailing slash trimmed, repeated slashes merged, `%2F` and other escapes decoded, case-insensitively) and regardless of host — and again after each of up to four further rounds of percent-decoding, so `/api/x/%252e%252e/auth/login` or `/api/%2561uth/login` is refused too, in case a CDN, rewrite rule or second proxy in front of lukk decodes once more (a path still decoding to something new after four rounds is refused outright; "new" is judged on the path as the URL parser re-reads it, so an escape it simply puts back — `%20`, `%22`, `%7B` — settles at once, and `/api/files/Annual%20Report.pdf` is proxied) — since the same app is often named publicly in `api.target` and internally in `baseURL`. A `?` or `#` that a round decodes is read both ways a hop might — cutting the path there, and keeping it as path data — so `/api/x%3F/%252e%252e/auth/login` is refused as well. And because a *chain* of hops (merge slashes, then decode, then collapse) can land where no single reading does, any path in which decoding reveals a whole `.` or `..` segment is refused outright, wherever it would lead: one encoded twice (`/api/x/%252e%252e/y`), one behind an encoded separator h3 leaves encoded (`/api/files/a%2F..%2Fb`, `/api/a%5c..%5cb`), and one a tab, LF or CR splits (`.%2509.`, which the URL parser strips before it collapses dots). A dot inside a segment name — `v1.2`, `.well-known`, `..y` — is unaffected. Call lukk through the composables (the `/api/_lukk` auth proxy) instead. If lukk is mounted at the **root** of `api.target`'s host there is no path that tells the two apart, so the proxy refuses everything — move lukk under a prefix or onto its own host. A **PHP front controller** in the path is seen through too: Laravel routes `/index.php/auth/login` like `/auth/login`, and Symfony strips the script's name as a leading substring with no `/` required after it, so `/index.phpauth/login` routes there as well. Every `.php` is therefore read as the end of a script's name — `/api/index.php/auth/login`, `/api/index.phpauth/login`, an app under a sub-path (`/app/index.php/auth/login`), one only a further decoding hop reveals (`/index.php%2Fauth/login`) — and what follows it is compared, in the request path and in a `baseURL` that names the script itself (`https://host/index.php/auth`) alike, and the path is judged as written as well, so such a segment never hides an encoded separator or `..`. A script in a subdirectory is read with everything before it (`/api/public/index.php/auth/login`), and because Symfony's last resort cuts a path by the length of the deploy's `SCRIPT_NAME`, any path that names a `.php` and contains lukk's last base segment (`auth`) whole anywhere is refused — `/api/oauth/callback.php` included, which never reaches lukk ([details](/transport-modes#authenticating-your-own-api-in-bff)) — and so is any path naming more than four `.php` in any decoding round, which keeps the check linear in the path. What no path check can see is a front controller no `.php` in the URL names: shared hosting whose rewrite sends `/public/auth/login` into `public/index.php`. Nor does it know an [extra guard's](/multiple-guards) mount (`admin/auth`) on the same host. The robust layout is an `api.target` — host or prefix — that doesn't serve lukk's routes at all. An unresolvable `baseURL` or `api.target` fails the app-API proxy closed with a `500` naming the setting at fault.
 - **A page render's own requests never rotate the session** (lukk-nuxt 0.12.0). A BFF server plugin marks the page request (`x-lukk-ssr`, removed before anything reaches your API), so every request the render makes — `useLukkFetch`, and Nuxt's own `useFetch('/api/…')`, `useRequestFetch()` and `event.$fetch` alike — carries it, and the proxy forwards it with the token as it is rather than renewing an expired one: a cookie rotated there would go back to the render, never to the browser, which would then replay the consumed token. The render renews once, before it starts ([`ssrHydrate`](#ssrhydrate)). A server **route's** own `event.$fetch('/api/…')` isn't a render and isn't marked; read the session there with `getLukkAccessToken(event)`.
 - **A path past 8 KiB answers `414`** (lukk-nuxt 0.12.0), measured on the upstream URL as it serialises (query aside, a `{` or `"` counting three as `%7B` / `%22`), before the path is judged — nginx's and Apache's default request-line limit. The auth proxy applies the same limit.
@@ -502,6 +506,8 @@ BFF-only and opt-in. Forwards `${path}/**` to the **fixed** `target` (your Larav
 > [!TIP]
 > Call the proxied API with [`useLukkFetch()`](/use-lukk-fetch) — a plain `$fetch` forwards no cookie during SSR and silently `401`s. It also rejects with a typed `LukkError` (`{ message, status, errors }`).
 
+<!-- #region session -->
+
 ### `session.password`
 
 The secret that seals the BFF token cookie (≥ 32 characters). **Set it via the environment**, not in `nuxt.config.ts`:
@@ -510,7 +516,7 @@ The secret that seals the BFF token cookie (≥ 32 characters). **Set it via the
 NUXT_LUKK_SESSION_PASSWORD=a-long-random-string-of-at-least-32-chars
 ```
 
-Only used in `bff` mode. Treat it like Laravel's `APP_KEY`: secret, and rotating it logs everyone out.
+Only used in `bff` mode. Keep it secret. Rotating it logs everyone out.
 
 ### `session.name`
 
@@ -520,7 +526,7 @@ Namespaces the BFF sealed-session cookie so **multiple lukk apps can share a hos
 lukk: { session: { name: 'admin' } }
 ```
 
-Three cookies carry the namespace — the sealed session, and the two that drive a [logout](/authentication#logging-out-1):
+Three cookies carry the namespace — the sealed session, and the two that drive a [logout](./authentication#logging-out-1):
 
 | Cookie | `session.name` | Secure (prod / `--https`) | Dev over http |
 |---|---|---|---|
@@ -541,7 +547,7 @@ Unset keeps the default names, so adding it to one app doesn't change the other.
 
 ### `session.sharedStore`
 
-The BFF remembers, for ten minutes, the sessions a sign-in replaced or a logout ended, so a refresh still in flight for one can't write it back into the browser (see [Authentication](/authentication#when-the-restore-can-t-reach-an-answer)). By default that record lives in each server process. Behind a load balancer without sticky sessions — or on serverless and edge runtimes, where every instance or isolate is its own process — a late request served elsewhere doesn't see it.
+The BFF remembers, for ten minutes, the sessions a sign-in replaced or a logout ended, so a refresh still in flight for one can't write it back into the browser (see [Authentication](./authentication#when-the-restore-can-t-reach-an-answer)). By default that record lives in each server process. Behind a load balancer without sticky sessions — or on serverless and edge runtimes, where every instance or isolate is its own process — a late request served elsewhere doesn't see it.
 
 Name a [Nitro storage mount](https://nitro.build/guide/storage) that every instance shares, and the record is written there too:
 
@@ -556,7 +562,7 @@ Use a strongly consistent driver that expires keys itself — Redis, or Upstash 
 
 Each store call is capped at 300 ms, and after a failure the store is left alone for 30 seconds — a slow or unreachable store falls back to the per-process record instead of holding up sign-ins, logouts and page loads. lukk-nuxt reports that once per server process, and warns at startup when the mount name matches no configured `nitro.storage` mount.
 
-`sharedStore` holds only that record — it is not a token store. The BFF's [rotation journal](/transport-modes#a-slow-rotation) stays per process whatever you set here — use sticky sessions behind a load balancer.
+`sharedStore` holds only that record — it is not a token store. The BFF's [rotation journal](./transport-modes#a-slow-rotation) stays per process whatever you set here — use sticky sessions behind a load balancer.
 
 With Redis, also tell the client not to queue and retry commands while the connection is down, so each call fails fast instead of running into that cap every time. (The client still logs its own reconnect attempts, `[ioredis] Unhandled error event`, for as long as the outage lasts.)
 
@@ -574,7 +580,7 @@ nitro: {
 lukk: { session: { maxAge: 2592000 } } // seconds; default 30 days
 ```
 
-**lukk-nuxt 0.12.0.** The lifetime, in seconds, of each sealed session the BFF writes — and of the session cookie that carries it, which now has a matching `Max-Age` restarted on every write (before, it had none, so BFF users were signed out whenever the browser closed). A cleared session's cookie is deleted outright. iron stamps it into the seal and checks it on every unseal, so a session cookie copied out of a browser stops unsealing that long after it was written; an expired seal reads as no session. Every refresh re-seals, so an active session is still bounded by lukk's refresh family. The default matches lukk's default [`refresh_ttl`](#token-lifetimes) — keep `maxAge` at least that long, or idle sessions end before their refresh token does. Seals written by earlier versions carry no expiry until they are next re-sealed.
+**lukk-nuxt 0.12.0.** The lifetime, in seconds, of each sealed session the BFF writes — and of the session cookie that carries it, which now has a matching `Max-Age` restarted on every write (before, it had none, so BFF users were signed out whenever the browser closed). A cleared session's cookie is deleted outright. iron stamps it into the seal and checks it on every unseal, so a session cookie copied out of a browser stops unsealing that long after it was written; an expired seal reads as no session. Every refresh re-seals, so an active session is still bounded by lukk's refresh family. The default matches the [default refresh lifetime](#token-lifetimes) — keep `maxAge` at least that long, or idle sessions end before their refresh token does. Seals written by earlier versions carry no expiry until they are next re-sealed.
 
 It must be a **positive whole number of seconds** (lukk-nuxt 0.12.0). iron reads a ttl of `0` as "never expires", so `0` sealed every session with no expiry at all; a negative `Max-Age` deletes the cookie it sets; and a fraction, `NaN` or a string writes an attribute browsers ignore. The build fails with a message naming the option — checked on the effective value, so a `runtimeConfig.lukk.sessionMaxAge` of your own counts — and a runtime override (`NUXT_LUKK_SESSION_MAX_AGE`) that isn't usable makes every session write throw rather than seal anything weaker.
 
@@ -585,6 +591,8 @@ lukk: { bodyLimit: 1048576 } // bytes; default 1 MiB
 ```
 
 **lukk-nuxt 0.12.0.** The largest request body the BFF auth proxy (`/api/_lukk/**`) reads. Its routes are reachable unauthenticated and the body is buffered before anything else, so this bounds what one request can make the server hold. A declared `Content-Length` over the limit answers **`413`** before anything is read; a chunked body, which declares no length, answers **`411`**; and the bytes are measured again once read. A passkey attestation is a few KiB, so the default is generous for anything lukk accepts. The app-API proxy streams and is unaffected.
+
+<!-- #endregion session -->
 
 ### `clientIpHeader`
 
@@ -638,13 +646,15 @@ Once buckets really are per-visitor, lukk keys IPv6 callers on their `/64` rathe
 >
 > Enabling this means your auth server receives — and likely logs — visitor IP addresses, which are personal data under GDPR. lukk itself neither stores nor logs them (they become a short-lived cache key with a `decay_seconds` TTL); your own application logging is where any retention obligation lands.
 
+<!-- #region overrides -->
+
 ### `confirmationHeader`
 
 ```ts
 confirmationHeader: 'X-Lukk-Confirmation'
 ```
 
-The HTTP header that carries a [step-up confirmation token](/confirmation). Change it only if you've changed `confirm.header` on the lukk side — the two must match. In BFF mode both proxies inject it from the sealed session; in `direct` mode [`useLukkFetch()`](/use-lukk-fetch) attaches the held token to requests on the API's own origin, never another (lukk-nuxt 0.12.0).
+The HTTP header that carries a [step-up confirmation token](./confirmation). Change it only if you've changed the confirmation header on the server — the two must match. In BFF mode both proxies inject it from the sealed session; in `direct` mode [`useLukkFetch()`](./use-lukk-fetch) attaches the held token to requests on the API's own origin, never another (lukk-nuxt 0.12.0).
 
 It must be a valid header name that neither the proxies nor the transport already own: not `Authorization`, `Accept`, `Content-Type`, `Cookie` or `Via`, not a forwarding header (`X-Forwarded-*`, `X-Real-IP`, `Forwarded`, …), not a hop-by-hop or Fetch-forbidden one (`Connection`, `Content-Length`, `Origin`, …), and not a `Proxy-` or `Sec-` name. Such a value fails the build — the one that ends up in effect, so a `confirmationHeader` set through `runtimeConfig.public.lukk` in `nuxt.config` is checked as well as the module option (lukk-nuxt 0.12.0); a runtime override (`NUXT_PUBLIC_LUKK_CONFIRMATION_HEADER`) that is one falls back to `X-Lukk-Confirmation`.
 
@@ -668,4 +678,6 @@ Because the options become Nuxt [runtime config](https://nuxt.com/docs/guide/goi
 
 The same rule covers the other keys the module writes: `runtimeConfig.lukk.*` (server-only — `NUXT_LUKK_API_TARGET`, `NUXT_LUKK_COOKIE_SECURE`, `NUXT_LUKK_SESSION_MAX_AGE`, `NUXT_LUKK_SHARED_STORE`, `NUXT_LUKK_CLIENT_IP_HEADER`, `NUXT_LUKK_BODY_LIMIT`, …) and `runtimeConfig.public.lukk.*` (`NUXT_PUBLIC_LUKK_USER_ENDPOINT`, `NUXT_PUBLIC_LUKK_CONFIRMATION_HEADER`, …). Build-time checks can't see a runtime override, so a bad one surfaces at request time instead.
 
-Next: **[Authentication](/authentication)**.
+Next: **[Authentication](./authentication)**.
+
+<!-- #endregion overrides -->

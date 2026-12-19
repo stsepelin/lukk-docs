@@ -194,12 +194,14 @@ When your front-end and API live on different subdomains (`app.example.com` and 
 > [!WARNING]
 > Passkeys are only as phishing-resistant as your weakest fallback. In lukk's default model, password login is always available — so deleting all passkeys can never lock a user out. For a **passwordless-only** deployment, guard the last credential at your application layer and ensure any recovery path is itself phishing-resistant; otherwise an attacker can downgrade to the weaker method.
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 `useLukkPasskeys` drives the browser ceremony (`navigator.credentials`) and the base64url (de)serialization for you — you just `await` a verb. If the browser resolves the ceremony with no credential, the verb rejects with `lukk: the browser returned no passkey credential` rather than a `TypeError` from deep in the serializer (lukk-nuxt 0.12.0).
 
 > [!IMPORTANT]
-> Passkeys are phishing-resistant only because the authenticator binds each assertion to the **browser-facing origin**. Set lukk's `rp_id` to your app's registrable domain and `origins` to the exact origin in the address bar — **not** the lukk API host. In BFF mode the browser talks to your app, so the RP is your app's origin, even though the API lives elsewhere. Avoid wildcard origins. See [Split-domain (BFF) deployments](#split-domain-bff-deployments) above for setting `rp_id`/`origins` on the server.
+> Passkeys are phishing-resistant only because the authenticator binds each assertion to the **browser-facing origin**. Set the RP ID to the browser host or an appropriate parent domain and allow the exact origin in the address bar — **not** the lukk API host. In BFF mode the browser talks to your app, so the RP is your app's origin, even though the API lives elsewhere. Avoid wildcard origins. See [Split-domain (BFF) deployments](#split-domain-bff-deployments) for the server settings.
 
 ### `useLukkPasskeys`
 
@@ -215,7 +217,7 @@ const {
 
 ### Registering a passkey
 
-Registration is a sensitive action, so it sits behind [step-up confirmation](/confirmation). Confirm first, then register:
+Registration is a sensitive action, so it sits behind [step-up confirmation](./confirmation). Confirm first, then register:
 
 ```mermaid
 sequenceDiagram
@@ -275,19 +277,21 @@ await remove(passkeys[0]!.id) // `!` under `noUncheckedIndexedAccess`
 ```
 
 > [!NOTE]
-> Removing a passkey is a sensitive action and is gated behind [confirmation](/confirmation) on the lukk side.
+> Removing a passkey is a sensitive action and is gated behind [confirmation](./confirmation) on the lukk side.
 
 ### Step-up with a passkey
 
-A user can also satisfy [step-up confirmation](/confirmation) with a passkey instead of their password — convenient, and phishing-resistant:
+A user can also satisfy [step-up confirmation](./confirmation) with a passkey instead of their password — convenient, and phishing-resistant:
 
 ```ts
 const { confirm } = useLukkPasskeys()
 await confirm() // runs an assertion → stores a confirmation token
 ```
 
-`confirm()` asks lukk's step-up options (`passkeyConfirmationOptions()`, `POST /auth/confirm-passkey/options`), so the authenticator is asked for user verification whenever lukk will require it. Against a lukk older than 0.7.0 that route answers `404`, and only then does it fall back to the login options. A `403` from the options route abandons the pending confirmation, as a `403` from `confirm-passkey` already did. A passkey that falls short of the account's level rejects with a `422` on `credential`; offer the password instead.
+`confirm()` asks lukk's step-up options (`passkeyConfirmationOptions()`, `POST /auth/confirm-passkey/options`), so the authenticator is asked for user verification whenever lukk will require it. Against the PHP package before 0.7.0 that route answers `404`, and only then does it fall back to the login options. A `403` from the options route abandons the pending confirmation, as a `403` from `confirm-passkey` already did. A passkey that falls short of the account's level rejects with a `422` on `credential`; offer the password instead.
 
-After `confirm()`, the next sensitive action (managing 2FA, registering another passkey) is authorized, exactly as if they'd re-entered their password. See [Confirmation](/confirmation).
+After `confirm()`, the next sensitive action (managing 2FA, registering another passkey) is authorized, exactly as if they'd re-entered their password. See [Confirmation](./confirmation).
 
-Next: **[Email Verification](/email-verification)**
+Next: **[Email Verification](./email-verification)**
+
+<!-- #endregion client -->

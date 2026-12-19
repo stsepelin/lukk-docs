@@ -60,7 +60,7 @@ Switching the feature off takes a value somebody set: `false`, `0` or `'0'`. If 
 | `POST` | `/auth/two-factor` | `auth` + confirm | Begin enrolment → `{ otpauth_uri, recovery_codes }` (shown once). `409` when 2FA is already confirmed. |
 | `POST` | `/auth/two-factor/confirm` | `auth` + confirm + throttle | Activate 2FA after a valid `code` (`204`). `409` when it is already on (lukk 0.7.0). |
 | `GET` | `/auth/two-factor/recovery-codes` | `auth` + [`RequirePinnedAbility:lukk.account`](/abilities#lukk-s-own-routes) | How many recovery codes remain → `{ remaining, total }` (a count — never the codes). |
-| `POST` | `/auth/two-factor/recovery-codes` | `auth` + confirm | Regenerate recovery codes → `{ recovery_codes }`. `409` on an account with 2FA neither on nor being enrolled (lukk 0.7.0). |
+| `POST` | `/auth/two-factor/recovery-codes` | `auth` + confirm | Regenerate recovery codes → `{ recovery_codes }`. `409` on an account with 2FA neither on nor being enrolled. |
 | `DELETE` | `/auth/two-factor` | `auth` + confirm | Disable 2FA. When a confirmed second factor was removed, the account's other sessions are signed out; this one stays. Cancelling an enrolment that was never confirmed signs nobody out. |
 | `POST` | `/auth/two-factor-challenge` | `throttle` | Exchange a `challenge_token` + `code` **or** `recovery_code` for a token pair. Sending both is a `422`. |
 
@@ -153,6 +153,8 @@ Confirming a TOTP dispatches `TwoFactorAuthenticationConfirmed`, removing one (c
 > [!WARNING]
 > TOTP is **not phishing-resistant**. A real-time attacker-in-the-middle (such as Evilginx) can relay a code and steal the session. For phishing-resistant authentication, use [passkeys](/passkeys).
 
+<!-- #region client -->
+
 ## Client (Nuxt)
 
 Two-factor authentication has two halves on the client: **completing a login** when a user has 2FA enabled, and **managing** 2FA (turning it on, off, recovery codes). The first lives on `useLukkAuth`; the second on `useLukkTwoFactor`.
@@ -226,7 +228,7 @@ const {
 ```
 
 > [!NOTE]
-> Enabling, confirming, disabling and regenerating are sensitive, so lukk gates them behind [step-up confirmation](/confirmation). Earn a confirmation first (`useLukkConfirmation`) and the client attaches it automatically — otherwise lukk responds `423`. `recoveryCodeCount()` needs no confirmation.
+> Enabling, confirming, disabling and regenerating are sensitive, so lukk gates them behind [step-up confirmation](./confirmation). Earn a confirmation first (`useLukkConfirmation`) and the client attaches it automatically — otherwise lukk responds `423`. `recoveryCodeCount()` needs no confirmation.
 
 ### Enrolment
 
@@ -247,9 +249,11 @@ const { otpauth_uri, recovery_codes } = await enable()
 await confirm(totpCode)
 ```
 
-`recoveryCodeCount()` returns a safe count for a settings screen (never the codes themselves) and needs only a session; `regenerateRecoveryCodes()` issues a fresh set behind confirmation. `confirm()` rejects with a `409` when 2FA is already on, and `regenerateRecoveryCodes()` with a `409` on an account whose 2FA is neither on nor being enrolled (lukk 0.7.0) — ordinary `LukkError`s for a form to show.
+`recoveryCodeCount()` returns a safe count for a settings screen (never the codes themselves) and requires a session (pinned grants need `lukk.account` by default). `regenerateRecoveryCodes()` issues a fresh set behind confirmation. `confirm()` rejects with a `409` when 2FA is already on, and `regenerateRecoveryCodes()` with a `409` on an account whose 2FA is neither on nor being enrolled — ordinary `LukkError`s for a form to show.
 
 > [!WARNING]
 > Treat `otpauth_uri` (it contains the TOTP secret) and `recovery_codes` as **authenticator secrets**. Render them once, then drop them — never put them in `useState`/a store (they'd serialize into the SSR payload), `localStorage`, logs, or analytics.
 
-Next: **[Passkeys](/passkeys)**
+Next: **[Passkeys](./passkeys)**
+
+<!-- #endregion client -->
