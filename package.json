@@ -14,5 +14,12 @@
     "vitepress": "^1.6.4",
     "vitepress-plugin-llms": "~1.15.0",
     "vitepress-plugin-mermaid": "^2.0.17"
+  },
+  "overrides": {
+    "vite": "7.3.8",
+    "katex": "0.19.1",
+    "dompurify": "3.5.1",
+    "minimatch": "11.0.10",
+    "@vitejs/plugin-vue": "6.0.7"
   }
 }

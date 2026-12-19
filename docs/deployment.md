@@ -81,11 +81,13 @@ LUKK_AUDIENCE=https://billing.example.com
 
 So a service's `LUKK_AUDIENCE` is exactly the set of audiences it accepts. A service whose audience isn't listed rejects the token — this is what stops a token meant for one service from being replayed against another. A single-audience token (the default) stays a plain string; only multi-audience tokens become an array.
 
-### Asymmetric keys (RS256 / ES256) {#asymmetric-keys}
+### Asymmetric keys (RS256 / ES256 / ES384 / ML-DSA) {#asymmetric-keys}
 
-When a verifier must be able to *check* tokens but never *mint* them — a separate trust domain, or least-privilege isolation — a shared symmetric secret is the wrong tool. You want the verifier to hold only a **public** key, which means **RS256/ES256 + a JWKS endpoint**.
+When a verifier must be able to *check* tokens but never *mint* them — a separate trust domain, or least-privilege isolation — a shared symmetric secret is the wrong tool. You want the verifier to hold only a **public** key, which means **RS256, ES256, ES384 or ML-DSA with a JWKS endpoint**.
 
-This is built in. Generate a signing keypair on the auth service:
+For post-quantum signatures, follow the [ML-DSA rollout guide](/security#ml-dsa). The command generates a 3072-bit RSA key for RS256 by default. For a smaller signature, use `--algorithm=ES384` (P-384) or `--algorithm=ES256` (P-256). Confirm that every verifier supports the selected algorithm. A key ring uses one pinned algorithm, so switching algorithms requires a coordinated cutover. See [planning for post-quantum migration](/security#post-quantum).
+
+Generate the signing keypair on the auth service.
 
 ```bash
 php artisan lukk:keygen
@@ -95,7 +97,7 @@ It prints the PEM pair and the `.env` lines to set; it writes no file and touche
 
 ```dotenv
 # on the auth service
-LUKK_ALGORITHM=RS256                     # or ES256
+LUKK_ALGORITHM=RS256                     # or ES256, ES384, ML-DSA-44, ML-DSA-65 or ML-DSA-87
 LUKK_ACTIVE_KID=2026-10                  # the kid stamped on every token
 LUKK_PRIVATE_KEY=@/run/secrets/lukk.key  # signs
 LUKK_KEY_PASSPHRASE=                     # only for an encrypted private key
@@ -168,6 +170,25 @@ public function boot(): void
 The same command also drops spent [account-lockout](/account-lockout) counters (`--lockout-days=30`) wherever the `lukk_lockouts` table exists, whether or not `features.lockout` is on now — a lock that is still held is never pruned — and passkeys whose user no longer exists.
 
 Each sweep skips a table that isn't there (lukk 0.7.0 for `refresh_tokens`), so the scheduled run is a harmless no-op on a verify-only API service with none of lukk's tables. Before 0.7.0 the refresh-token sweep threw there every day; on those releases call `Lukk::disableScheduling()` on such a service.
+
+### Hybrid TLS 1.3 {#hybrid-tls}
+
+Protect each network hop that carries credentials. A hybrid exchange combines a classical key exchange with ML-KEM. It protects the traffic on that TLS connection. Certificate authentication and [JWT signing](/security#post-quantum) have separate migration plans.
+
+- **Browser and CDN.** Enable hybrid TLS 1.3 on the public endpoint. Check the negotiated group in handshake telemetry. Verify the CDN's origin connection separately.
+- **PHP.** Configure TLS on the web server or reverse proxy in front of Laravel. Protect remote upstreams and keep local PHP-FPM sockets private. A Laravel hashing or token setting cannot select the edge's TLS group.
+- **Nuxt.** For BFF mode, use HTTPS for `lukk.baseURL` and `lukk.api.target` when configured. Trust the issuer of the upstream certificate and verify its hostname. Check the actual Node or edge runtime's support before requiring hybrid exchange. For direct mode, check the browser-facing endpoint and any reverse proxy to the API.
+- **Standalone Go.** The server binds to loopback. With no TLS settings it keeps the local HTTP listener. Set `LUKK_TLS_CERT_FILE` and `LUKK_TLS_KEY_FILE` to the certificate chain and matching private key in PEM format. Restart to pick up rotations. Both modes require TLS 1.3. The default `prefer-hybrid` uses [Go's group preferences](https://go.dev/blog/go-256ecc-pqc) with classical fallback. Set `LUKK_TLS_MODE=require-hybrid` to accept only X25519MLKEM768, SecP256r1MLKEM768 or SecP384r1MLKEM1024. Unsupported clients then fail the handshake. An embedded Go application controls its own listener.
+
+To check a local listener, use [OpenSSL s_client](https://docs.openssl.org/master/man1/openssl-s_client/) with a build supporting the requested group. Substitute the certificate hostname and trust bundle for your deployment.
+
+```sh
+openssl s_client -connect 127.0.0.1:8000 -servername auth.example.com \
+  -verify_hostname auth.example.com -verify_return_error -CAfile /run/secrets/ca.pem \
+  -tls1_3 -groups X25519MLKEM768 -brief </dev/null
+```
+
+Confirm certificate verification succeeds and the negotiated group is X25519MLKEM768. Repeat with `-groups P-384` to confirm that strict mode rejects a classical-only client. Check the actual application traffic too. A forced test only proves the endpoint supports the requested group.
 
 ### Operational requirements
 

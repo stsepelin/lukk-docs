@@ -113,7 +113,7 @@ sequenceDiagram
     end
 ```
 
-The challenge is server-generated, single-use, and held server-side (in the cache) — it never travels inside a JWT. Redemption **claims** it with an atomic cache `add()` keyed on the challenge value (lukk 0.7.0), so of two concurrent requests presenting the same ceremony exactly one wins; `Cache::pull()`, which it replaced, is a get followed by a forget. The claim is atomic only on a store that implements `add()` natively (Redis, Memcached, database, file, DynamoDB) — not APC or the array store, where the cache falls back to get-then-put.
+PHP stores each server-generated challenge in the cache and claims it with an atomic `add()` on redemption. All workers must use the same authoritative store. Check [production cache requirements](/configuration) before enabling passkeys. The Go backend uses a database challenge and checks its expiry again when finishing registration, login and confirmation.
 
 **Timing (lukk 0.7.0).** The options carry a WebAuthn `timeout` equal to [`passkeys.challenge_ttl`](/configuration#passkeys), in milliseconds, which now defaults to **300 seconds** (it was 120) — the WebAuthn L3 §15.1 recommendation for a ceremony that verifies the user, since a PIN, a biometric or a phone reached over hybrid transport routinely outlasts two minutes. Before, the options carried no `timeout`, so the browser's own default applied while lukk's challenge lasted two minutes, and a slow entry ended in "could not be verified". The server keeps the challenge **30 seconds longer** than the advertised `timeout`: the browser may close the prompt at exactly that moment (WebAuthn L3 §5.4, §5.5), and an assertion completed at the last second is still in transit. An explicit `LUKK_PASSKEY_CHALLENGE_TTL` is kept.
 

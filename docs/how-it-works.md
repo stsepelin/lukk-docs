@@ -13,7 +13,7 @@ Short-lived-and-stateless plus long-lived-and-revocable is the whole design. See
 
 ## 1. Logging in
 
-The client posts credentials to lukk's `/auth/login`. lukk verifies them in constant time (an unknown user runs an equivalent hash check, so a wrong email is indistinguishable from a wrong password), starts a refresh-token **family**, and returns a **token pair**: an access token and a refresh token, plus an `expires_in`.
+The client posts credentials to lukk's `/auth/login`. lukk verifies them with a dummy hash check for unknown users and a minimum failure time to reduce timing differences, starts a refresh-token **family**, and returns a **token pair**: an access token and a refresh token, plus an `expires_in`.
 
 Where those tokens land depends on the client's [transport mode](/transport-modes):
 

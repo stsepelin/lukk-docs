@@ -99,7 +99,7 @@ Event::listen(function (AccountLocked $event) {
 | `$subject` | Meaning |
 |---|---|
 | `id:<user id>` | A login lock on an account. The one to notify. |
-| `idn:sha256:<digest>` | A login lock on the identifier's case- and script-folded spelling. It names no one: it locks for an identifier that matches no account, and fires *alongside* the account's own `id:` lock for one that does (a login failure counts against both). Ignore it for notifications. |
+| `idn:sha256:<digest>` | A lock on a folded identifier, including identifiers without an account. A digest can still be linked to a person. Keep it out of logs and use the account’s `id:` event for notifications. |
 | `<user id>` (bare) | A `two_factor` or `confirm` (step-up) lock. |
 
 Locks written before lukk 0.7.0 for an identifier naming no account carry the older `idn:<identifier>` form. Because a login failure counts against both the fold and the account, `AccountLocked` can fire **twice** for one run when both reach the cap — act on the `id:` one.
@@ -117,7 +117,7 @@ When a user [erases their account](/account-deletion):
 | Event | Fires | Properties |
 |---|---|---|
 | `AccountDeleting` | **Before** anything is erased, inside the transaction that erases it. Erase or anonymize your own domain data here: a listener that throws rolls the erasure back. Listen **synchronously** — a queued listener is pushed at dispatch and runs even if the transaction then rolls back — and keep it fast and transactional. Sessions are already revoked by then, so a throw still leaves the user logged out everywhere. | `$user` (the whole model, still intact), `$guard` |
-| `AccountDeleted` | **After** the erasure commits. For work that must not roll back or hold a transaction open: telling a downstream processor to erase its copy, an audit record. Safe to queue. | `$userId`, `$identifier` (the `lukk.username` value — personal data, keep it out of logs), `$guard` |
+| `AccountDeleted` | **After** the enclosing Laravel transaction commits. Rollback discards this event. For work that must not roll back or hold a transaction open: telling a downstream processor to erase its copy, an audit record. Minimize any queued payload and restrict queue retention. | `$userId`, `$identifier` (the `lukk.username` value — personal data, keep it out of logs), `$guard` |
 
 `AccountDeleting` carries the whole model, so never queue it: that would serialize the email, password hash and encrypted TOTP secret into `jobs` and `failed_jobs`, which outlive the erasure.
 
@@ -195,6 +195,6 @@ lukk also dispatches standard Laravel auth events, so your existing listeners wo
 | `Illuminate\Auth\Events\Verified` | A user completes [email verification](/email-verification). |
 | `Illuminate\Auth\Events\PasswordReset` | A user completes a [password reset](/password-reset). |
 
-Login is constant-time by design (an unknown email runs the same hashing work as a wrong password), and every token-bearing response is sent `Cache-Control: no-store` — both are part of the security contract covered in [Security](/security).
+The default login reduces timing differences (an unknown email runs the same hashing work as a wrong password), and every token-bearing response is sent `Cache-Control: no-store` — both are part of the security contract covered in [Security](/security).
 
 Next: **[Customization](/customization)**

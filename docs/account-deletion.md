@@ -1,11 +1,10 @@
 # Account Deletion & Export
 
-The right to erasure (**GDPR Art. 17**) and the right of access (**Art. 15 / 20**), for the
-signed-in user's own account.
+These routes let the signed-in user export authentication metadata or request account erasure. The selected guard determines which records the package can access. See [Privacy and retention](/privacy) for the application’s responsibilities under GDPR Articles 15, 17 and 20.
 
 ```
 DELETE /auth/account          erase                  → 204, no-store
-GET    /auth/account/export   everything lukk knows  → 200 JSON, no-store
+GET    /auth/account/export   guard auth metadata    → 200 JSON, no-store
 ```
 
 Both need [step-up confirmation](/confirmation), and a [pinned](/abilities#derived-vs-pinned-grants)
@@ -48,8 +47,7 @@ most installs quietly don't offer one. Turn it off where deletion belongs elsewh
 In this order, and the order is the substance:
 
 1. **Reads the identifier**, while the user row is still whole.
-2. **Revokes every session** — denylist first, so every access token dies immediately across every
-   node.
+2. **Revokes tracked sessions on the initiating guard.** Check other guards and independent issuers separately. A verifier that only checks a signature cannot observe early revocation.
 3. **Erases lukk's artifacts and the user**, in one transaction (one per connection involved — see
    below): refresh tokens, passkeys, lockout counters, a pending password-reset row, then the row
    itself (which carries the two-factor material).
@@ -67,10 +65,7 @@ Passkeys are erased through whatever [`PasskeyRepository`](/customization#availa
 
 The pending password-reset row is deleted through the broker named by [`password_reset.broker`](/password-reset#setup) (or the default one) whenever that broker's table exists — whether or not `features.password_reset` is on, because the row holds the email address in plaintext and Laravel doesn't garbage-collect the table by default. The table is looked for on the broker's own connection, `auth.passwords.<broker>.connection` (lukk 0.7.0); earlier releases looked on the default connection, so a broker on another one kept the row after the account was gone. That key may name the connection with an enum, backed or pure, as Laravel's config allows; a pure enum stands for its case name (lukk 0.7.0 — before, an enum there threw before anything was erased).
 
-Steps 2 and 3 are ordered deliberately too. Revoking first means a failure later leaves the account
-**unreachable** rather than half-erased and still usable. And running everything else in one
-transaction means a partial erasure can't happen — an account with no credentials that still exists
-cannot log in, cannot be recovered, and cannot be erased again.
+Revocation runs before disposal. If disposal fails, the original sessions stay revoked, but the account can still exist and sign in again. Rollback protects writes on the same connection. Reconcile separate databases, external caches and downstream processors individually.
 
 ## Erasing your own data
 
@@ -139,24 +134,9 @@ the identifier — keep it out of logs.
 
 ## Anonymizing instead of deleting
 
-Sometimes the row has to survive — an anonymized order history, a retention obligation that outlives
-the erasure request, a tombstone that stops the same identifier re-registering:
+Keep a record only for a defined purpose and retention period. A row linked to the same primary key may still identify a person. Replacing the email alone can also leave a working password or another login identifier.
 
-```php
-Lukk::deleteUserUsing(function ($user) {
-    $user->forceFill([
-        'email' => 'anonymized-'.$user->getKey().'@example.invalid',
-        'name' => 'Deleted user',
-        // Two-factor material lives in columns ON this row. Miss these and the "erased"
-        // account keeps a working authenticator.
-        'two_factor_secret' => null,
-        'two_factor_recovery_codes' => null,
-        'two_factor_confirmed_at' => null,
-    ])->save();
-});
-```
-
-Everything lukk owns is still erased — only the row's fate changes.
+If you use `Lukk::deleteUserUsing()`, the callback owns the remaining identity. Disable authentication in every provider, including password reset and passkey lookup. Remove all login identifiers, the password hash, remember tokens, verification state, external identity links, TOTP secret, recovery codes and confirmation time. Check the write result and throw on failure. Test that every guard refuses the retained account and that a new registration cannot inherit its records. If the schema cannot represent a disabled identity safely, use the default deletion and retain necessary business records separately.
 
 > [!WARNING]
 > The default disposal is **`forceDelete()`** where the model supports it. `delete()` on a
@@ -186,16 +166,13 @@ its own times. From lukk 0.7.0 each entry also says how and when that session wa
 [`auth_time`](/tokens-and-rotation#the-auth-time-claim), ISO-8601) — `null` where the row doesn't record them.
 
 Every time in the export is an ISO-8601 string. From lukk 0.7.0 each passkey also carries
-`created_at`, `aaguid` (the authenticator model) and `transports` — everything erasure destroys that
-describes the person, so Art. 15 discloses what Art. 17 deletes — and its `last_used_at` is ISO-8601
-too; it used to be unix seconds. The COSE public key and the sign counter stay out. Each entry is
+`created_at`, `aaguid` (the authenticator model) and `transports`. The `last_used_at` field uses ISO-8601. The COSE public key and the sign counter stay out. Each entry is
 mapped through an allowlist, so a [`PasskeyRepository`](/customization#available-contracts) returning
 more cannot publish it; a store that doesn't supply the three new fields reports them as `null`.
 
 `lockouts` arrives with lukk 0.7.0: the [account-lockout](/account-lockout) counters held against the account, which erasure also deletes. It reports the purpose, the attempt count and ISO-8601 timestamps (`locked_at` is `null` while the counter is not locked) — never lukk's internal subject keys. A custom `LockoutRepository` must implement `summariesForSubjects()` to supply it — and, from lukk 0.7.0, it is called (with `forget()` on erasure) whether or not a `lukk_lockouts` table exists, so a store kept elsewhere no longer leaves a deleted account's counters behind or out of the export.
 
-lukk 0.7.0 also discloses the other facts erasure deletes, since GDPR Art. 15 must disclose what Art. 17
-destroys:
+The export also includes these fields.
 
 - `two_factor.pending` — a TOTP secret was enrolled and never confirmed.
 - `two_factor.recovery_codes_remaining` — how many unused recovery codes are left (`null` for a user model
@@ -206,16 +183,9 @@ destroys:
   optional constructor argument.
 
 > [!WARNING]
-> **This is the auth slice, not a complete Art. 15 response.** lukk knows about sessions, passkeys,
-> lockout counters and whether two-factor is on. It knows nothing about the data your subject actually cares about.
-> Append your own before you hand it over — a half-answer that looks whole is worse than no
-> endpoint.
+> **The export covers authentication metadata.** Review other records, recipients and retention periods when responding to an access request. Include relevant host and processor records through a separate authorized process.
 
-**Credential material is deliberately excluded.** A TOTP secret, recovery codes and refresh-token
-hashes are not personal data a subject benefits from receiving — they are secrets whose only use is
-authenticating *as* them, and Art. 15(4) says the right of access must not adversely affect others.
-Handing a live second factor to whoever intercepts the export is exactly that. What is included is
-the *fact* of each credential: this passkey exists, it was last used then.
+**Credential material stays out of the export.** The response describes the enrolled factors without returning TOTP seeds, recovery codes or token hashes. Keep exported metadata private too. Session IDs, device labels and timestamps can identify or track an account.
 
 ## On the client
 

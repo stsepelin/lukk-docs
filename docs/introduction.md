@@ -25,7 +25,7 @@ If you need third-party sign-in (users authenticating *your* app against *someon
 | **Access token** | An HS256 JWT, valid for 15 minutes. Carries `iss`, `aud`, `sub`, `fid` (refresh family id), `jti`, `iat`, `nbf`, `exp`, plus `amr` and `auth_time` (how and when the session signed in) where known, and `scope` / `pin` when [abilities](/abilities) are in use — with the header `typ=at+jwt`. On every request the algorithm is pinned, `iss`/`aud` are asserted, and the denylist is checked by both `jti` and `fid`. |
 | **Refresh token** | An opaque, 256-bit random string, valid for 30 days. Returned to the client once and stored only as a `sha256` hash. Rotated on every refresh; replaying one after the grace window revokes the whole token family. |
 
-HS256 (a shared secret) is the right default while your app is the only thing verifying its own tokens — no keypair to manage, no JWKS to publish. If an independent service ever needs to verify your tokens, RS256/ES256 + a JWKS endpoint + `kid` rotation are built in behind the same contracts: run `php artisan lukk:keygen`, flip `LUKK_ALGORITHM`, done. See [Deployment → Asymmetric keys](/deployment#asymmetric-keys).
+HS256 (a shared secret) is the right default while your app is the only thing verifying its own tokens — no keypair to manage, no JWKS to publish. If an independent service ever needs to verify your tokens, RS256, ES256, ES384 or [ML-DSA](/security#ml-dsa) + a JWKS endpoint + `kid` rotation are built in behind the same contracts: run `php artisan lukk:keygen`, flip `LUKK_ALGORITHM`, done. See [Deployment → Asymmetric keys](/deployment#asymmetric-keys).
 
 ## The packages
 

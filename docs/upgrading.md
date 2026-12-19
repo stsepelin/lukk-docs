@@ -21,6 +21,17 @@ impact tags. Read it (and the changelog) before bumping:
   existing routes behave *do* apply on upgrade — the entries below say which, and what to check.
 - **Run your tests** after bumping, then read the entries at or below your target version.
 
+## Security changes in the next release
+
+- **Password hashing.** Standalone Go now writes Argon2id for new credentials without an explicit cost or driver. Select `LUKK_PASSWORD_DRIVER=bcrypt` before upgrading if any consumer still requires bcrypt. See [credential storage and migration](/security#php-and-go-credential-storage).
+- **ML-DSA.** Signing is opt-in. Upgrade all readers and check the final header sizes before a [coordinated cutover](/security#ml-dsa).
+
+- **New signing keys.** `lukk:keygen` now generates RSA-3072 for RS256 and accepts `--algorithm=ES384` for P-384. Existing keys keep working. If rotating from RSA-2048, allow 170 more characters per compact JWT signature and check the final sealed cookie and request headers against your size limits.
+
+- **PHP and Go** cap live TOTP drift at one 30-second step either side. Synchronize clocks before rollout. Go refuses stored bcrypt costs above 16. Inventory affected credentials and plan a reset before switching backends.
+- **PHP** checks the [shared cache](/configuration) when it is resolved. Refused revocation writes raise an exception. `AccountDeleted` waits for the enclosing transaction and is discarded on rollback.
+- **Nuxt** now varies session-bearing SSR responses on cookies and limits proxy and session-store diagnostics. Check CDN rules and any log parsers that used raw error text. Keep personalized routes out of shared caches.
+
 ## Highest-impact change right now
 
 > [!WARNING]

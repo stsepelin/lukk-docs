@@ -15,12 +15,14 @@ After publishing the config with `php artisan vendor:publish --tag=lukk-config`,
 
 | Key | Default | Description |
 |---|---|---|
-| `algorithm` | `HS256` | The JWS algorithm. Keep `HS256` while this app is the sole verifier of its own tokens; switch to `RS256`/`ES256` only when an independent service must verify them. |
+| `algorithm` | `HS256` | The JWS algorithm. Keep `HS256` while this app is the sole verifier of its own tokens; switch to `RS256`, `ES256`, `ES384` or [ML-DSA](/security#ml-dsa) only when an independent service must verify them. |
 | `secret` | `env('LUKK_SECRET')` | The 256-bit HS256 signing key. Generate it with [`php artisan lukk:secret`](/installation#generate-the-signing-secret). Unused under an asymmetric algorithm. |
 
-#### Asymmetric keys (RS256 / ES256)
+Set `LUKK_MIGRATE_BCRYPT=true` only during a [planned Argon2id migration](/security#php-and-go-credential-storage). It defaults to false.
 
-Used only when `algorithm` is asymmetric. Generate a keypair with `php artisan lukk:keygen` (add `--algorithm=ES256` for EC, `--kid=` to name the key). It **writes nothing**: it prints the private and public PEMs and the `.env` lines to set (`LUKK_ALGORITHM`, `LUKK_ACTIVE_KID`, `LUKK_PRIVATE_KEY`, `LUKK_PUBLIC_KEY`), and you store the keys yourself. Those feed the `keys` block:
+#### Asymmetric keys (RS256 / ES256 / ES384 / ML-DSA)
+
+Used only when `algorithm` is asymmetric. Generate a keypair with `php artisan lukk:keygen` (RSA-3072 by default, `--algorithm=ES384` for P-384 or `--algorithm=ES256` for P-256, `--kid=` to name the key). It **writes nothing**: it prints the private and public PEMs and the `.env` lines to set (`LUKK_ALGORITHM`, `LUKK_ACTIVE_KID`, `LUKK_PRIVATE_KEY`, `LUKK_PUBLIC_KEY`), and you store the keys yourself. Those feed the `keys` block:
 
 ```php
 'keys' => [
@@ -167,7 +169,7 @@ The cache store backing the revocation denylist. `null` uses your application's 
 > Across **multiple nodes** this must be a **shared, persistent** store (e.g. Redis) — not the `array` driver and not a per-node cache. The same store also holds the TOTP replay markers, passkey challenges, spent two-factor challenge markers, the [`claim_seconds`](#refresh-behavior) markers and the record of the longest access-token lifetime issued; if it isn't shared, a revoked token can still be honored on another node and replay protection isn't authoritative. (The [rate limits](#rate-limits) are not here: they count in Laravel's rate-limiter store, which must be shared across nodes too.)
 
 > [!WARNING]
-> lukk **refuses an `array` or `null` cache store in production.** The check runs when the denylist store is first resolved — on the first request that verifies a token or touches revocation, a TOTP replay marker or a passkey challenge — not at boot, so a misconfigured deploy boots and then throws a `RuntimeException` there. Token revocation, TOTP replay protection and passkey challenges all live here; an array store is per-process, so a revoked token stays valid on every other worker and the single-use guarantees stop being guarantees — silently. Outside production nothing changes, and the array driver stays the right default for a test suite.
+> In production, the built-in array, null, failover, memoized and session caches are rejected for revocation. Single-use claims also reject APC and Laravel’s StorageStore. Validation runs when the store is resolved. Exercise login, logout, TOTP and WebAuthn before accepting traffic. A custom store must preserve one shared history, atomic claims and expiry across all workers. A refused revocation write raises an exception. Monitor failures and reconcile outstanding sessions.
 
 ### Output mode
 
@@ -280,7 +282,7 @@ Used only when `features.two_factor` is enabled. See [Two-Factor Authentication]
 | Key | Default | Description |
 |---|---|---|
 | `issuer` | `config('app.name')` | The label shown in the authenticator app. |
-| `window` | `1` | Accepted clock drift, in 30-second steps (±1). Clamped to `0`–`10`. Do not widen this — it multiplies brute-force odds. |
+| `window` | `1` | Accepted clock drift, in 30-second steps (±1). Use `0` for the current step only. Values above `1` are capped at one. |
 | `recovery_codes` | `8` | How many recovery codes are generated. Clamped to `1`–`100`. |
 | `challenge_ttl` | `300` (5 min) | How long a login challenge token is valid. Read per guard from lukk 0.7.0. |
 
@@ -361,7 +363,7 @@ Used only when the matching feature is on; each page has the details.
 | Command | Does |
 |---|---|
 | `lukk:secret` | Writes `LUKK_SECRET` to `.env` — see [Installation](/installation#generate-the-signing-secret). `--guard=admin` writes `LUKK_ADMIN_SECRET` for an [extra guard](/multiple-guards). |
-| `lukk:keygen` | Prints an RS256/ES256 keypair and the `.env` lines; writes nothing. |
+| `lukk:keygen` | Prints an RS256, ES256, ES384 or ML-DSA keypair and the `.env` lines; writes nothing. |
 | `lukk:prune` | Deletes expired refresh tokens, spent lockout counters and orphaned passkeys; scheduled daily — see [Deployment](/deployment#pruning-expired-tokens). |
 | `lukk:release` | Lifts an [account lockout](/account-lockout#releasing-a-lock) (`--purpose=`, `--guard=`). |
 
